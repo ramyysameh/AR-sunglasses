@@ -106,6 +106,12 @@ export function generateLabel(count) {
   return count > 1 ? `Generate 3D models (${count})` : 'Generate 3D models'
 }
 
+/** Why "Generate" is still greyed out ('' once a product is ready). Merchants read the bare disabled button as a locked feature. */
+export function generateHint(picked) {
+  if (picked.length === 0) return 'Choose products to start.'
+  return bulkItems(picked).length === 0 ? 'Tick 3 or 4 photos on a product to start.' : ''
+}
+
 function sentence(text) {
   const trimmed = String(text).trim()
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
@@ -453,7 +459,7 @@ export default function AiModelFlow({ initialAllowance, showBalance = true }) {
               )))}
               onRemove={(productId) => setPicked((current) => current.filter((p) => p.id !== productId))}
             />
-            <s-stack direction="inline">
+            <s-stack direction="inline" gap="small-200" alignItems="center">
               <s-button
                 variant="primary"
                 disabled={busy || usedUp || bulkItems(picked).length === 0}
@@ -462,6 +468,9 @@ export default function AiModelFlow({ initialAllowance, showBalance = true }) {
               >
                 {generateLabel(bulkItems(picked).length)}
               </s-button>
+              {!busy && !usedUp && generateHint(picked) && (
+                <s-text color="subdued">{generateHint(picked)}</s-text>
+              )}
             </s-stack>
           </>
         ) : (
