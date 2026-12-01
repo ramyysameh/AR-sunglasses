@@ -16,6 +16,7 @@ import {
   pickedFromLookup,
   bulkItems,
   generateLabel,
+  generateHint,
   bulkResultMessage,
   withoutStarted,
   mergePicked,
@@ -160,6 +161,13 @@ describe('bulk product generation', () => {
     expect(generateLabel(0)).toBe('Generate 3D models')
     expect(generateLabel(1)).toBe('Generate 3D model')
     expect(generateLabel(3)).toBe('Generate 3D models (3)')
+  })
+
+  it('says why Generate is greyed out until a product is ready', () => {
+    expect(generateHint([])).toBe('Choose products to start.')
+    const few = { id: 'A', title: 'Aviator', images: [], selected: ['1', '2'] }
+    expect(generateHint([few])).toBe('Tick 3 or 4 photos on a product to start.')
+    expect(generateHint([few, { ...few, id: 'B', selected: ['1', '2', '3'] }])).toBe('')
   })
 
   it('names the products that could not start', () => {
