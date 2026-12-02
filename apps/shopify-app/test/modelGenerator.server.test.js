@@ -80,10 +80,10 @@ afterEach(() => {
 })
 
 describe('buildGenerationRequest', () => {
-  it('asks gpt-6.1-sol, in the background, with the code interpreter and every photo in order', () => {
+  it('asks gpt-6.2-sol, in the background, with the code interpreter and every photo in order', () => {
     const body = buildGenerationRequest({ images: ['u1', 'u2', 'u3', 'u4'] })
     expect(body.model).toBe(GENERATION_MODEL)
-    expect(GENERATION_MODEL).toBe('gpt-6.1-sol')
+    expect(GENERATION_MODEL).toBe('gpt-6.2-sol')
     expect(body.background).toBe(true)
     expect(body.tools).toEqual([{ type: 'code_interpreter', container: { type: 'auto' } }])
     expect(body.instructions).toMatch(/AR_bridge/)
