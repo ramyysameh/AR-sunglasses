@@ -6,14 +6,14 @@ import { MAX_GLB_BYTES } from './remoteGlb.server.js'
  * to startGeneration / checkGeneration / cancelGeneration / unwrapWebhook, so
  * swapping providers later means replacing this file, not the job logic.
  *
- * GPT-6.1 Sol outputs text only, so it builds the model by writing and running
+ * GPT-6.2 Sol outputs text only, so it builds the model by writing and running
  * Python in the code interpreter; the GLB lands in the job's container and is
  * downloaded from there. Containers expire 20 minutes after their last
  * activity, which is why a finished job is collected by webhook
  * (routes/webhooks.openai.jsx) rather than only when a merchant next polls.
  */
 
-export const GENERATION_MODEL = 'gpt-6.1-sol'
+export const GENERATION_MODEL = 'gpt-6.2-sol'
 
 // Bump when the instructions change, so a quality regression can be traced to
 // the prompt version that produced a model (sent as response metadata).
