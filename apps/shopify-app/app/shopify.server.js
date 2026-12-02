@@ -7,14 +7,17 @@ import {
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
 
-const shopify = shopifyApp({
+// One storage instance shared by both shopifyApp instances below.
+const prismaSessionStorage = new PrismaSessionStorage(prisma);
+
+const appConfig = () => ({
   apiKey: process.env.SHOPIFY_API_KEY,
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
   apiVersion: ApiVersion.October25,
   scopes: process.env.SCOPES?.split(","),
   appUrl: process.env.SHOPIFY_APP_URL || "",
   authPathPrefix: "/auth",
-  sessionStorage: new PrismaSessionStorage(prisma),
+  sessionStorage: prismaSessionStorage,
   distribution: AppDistribution.AppStore,
   future: {
     expiringOfflineAccessTokens: true,
@@ -24,10 +27,38 @@ const shopify = shopifyApp({
     : {}),
 });
 
+const shopify = shopifyApp(appConfig());
+
+/**
+ * Webhooks authenticate through a second instance with offline-token refresh
+ * OFF. Same key, secret and session storage, so HMAC validation is the
+ * library's own and unchanged.
+ *
+ * Why: with expiringOfflineAccessTokens on, authenticate.webhook refreshes the
+ * stored offline token whenever it is expired or within 5 minutes of expiry --
+ * before our handler runs. Offline tokens live ~1 hour, so almost every stored
+ * session is expired, and after an uninstall Shopify refuses the refresh. The
+ * library turns that into a 500, so app/uninstalled failed (Dev Dashboard,
+ * Nov 27 2026: 33% webhook failure rate), the dead session was never deleted,
+ * and every later webhook for the shop -- the cancel-on-uninstall
+ * app_subscriptions/update, shop/redact 48h later -- would hit the same 500.
+ *
+ * No webhook handler calls the Admin API (they only read shop, topic, payload
+ * and, for scopes_update, session.id), so they never needed a fresh token.
+ * If one ever does, use unauthenticated.admin(shop), which refreshes.
+ */
+const webhookShopify = shopifyApp({
+  ...appConfig(),
+  future: { ...appConfig().future, expiringOfflineAccessTokens: false },
+});
+
 export default shopify;
 export const apiVersion = ApiVersion.October25;
 export const addDocumentResponseHeaders = shopify.addDocumentResponseHeaders;
-export const authenticate = shopify.authenticate;
+export const authenticate = {
+  ...shopify.authenticate,
+  webhook: webhookShopify.authenticate.webhook,
+};
 export const unauthenticated = shopify.unauthenticated;
 export const login = shopify.login;
 export const registerWebhooks = shopify.registerWebhooks;
