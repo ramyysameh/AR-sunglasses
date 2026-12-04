@@ -9,9 +9,60 @@ export const PLAN_LIMITS = { Starter: 10, Growth: 40, Pro: Infinity }
 export const AI_MODEL_ALLOWANCE = { Starter: 10, Growth: 40, Pro: Infinity }
 
 export function aiModelAllowance(name) {
-  return Object.prototype.hasOwnProperty.call(AI_MODEL_ALLOWANCE, name)
-    ? AI_MODEL_ALLOWANCE[name]
+  const plan = canonicalPlanName(name)
+  return Object.prototype.hasOwnProperty.call(AI_MODEL_ALLOWANCE, plan)
+    ? AI_MODEL_ALLOWANCE[plan]
     : 0
+}
+
+// Shopify returns a subscription's plan NAME in the merchant's admin language
+// (the translated display name from the App Store listing): a French admin
+// gets "Débutant" for Starter, a Chinese one "增长" for Growth. Matching that
+// against PLAN_LIMITS gave those shops a 0 limit, so they could add nothing.
+// The plan HANDLE is not translated, so it wins; the alias list only covers
+// names already stored without a handle (old DB rows, tests). Keys are
+// lowercased. Unknown stays unknown: limits must still fail closed.
+const PLAN_ALIASES = {
+  starter: 'Starter',
+  'débutant': 'Starter',
+  debutant: 'Starter',
+  '入门': 'Starter',
+  '入门版': 'Starter',
+  growth: 'Growth',
+  croissance: 'Growth',
+  '增长': 'Growth',
+  '增长版': 'Growth',
+  pro: 'Pro',
+  '专业版': 'Pro',
+}
+
+/**
+ * The code's plan name (Starter / Growth / Pro) for a subscription, from its
+ * untranslated plan handle when known, else its (possibly translated) name.
+ * Returns the name unchanged when neither is recognised.
+ * @param {string|null|undefined} name
+ * @param {string|null|undefined} [handle] managed-pricing plan handle
+ * @returns {string|null}
+ */
+export function canonicalPlanName(name, handle = null) {
+  for (const key of [handle, name]) {
+    if (typeof key !== 'string') continue
+    const plan = PLAN_ALIASES[key.trim().toLowerCase()]
+    if (plan) return plan
+  }
+  if (name && !Object.prototype.hasOwnProperty.call(PLAN_LIMITS, name)) {
+    console.warn(JSON.stringify({ event: 'unknown_plan_name', name, handle: handle ?? null }))
+  }
+  return name ?? null
+}
+
+/** The managed-pricing plan handle on a subscription (GraphQL lineItems shape), or null. */
+export function planHandleOf(sub) {
+  for (const item of sub?.lineItems ?? []) {
+    const handle = item?.plan?.pricingDetails?.planHandle
+    if (handle) return handle
+  }
+  return null
 }
 
 // Days the storefront try-on keeps serving after a subscription lapses.
@@ -80,8 +131,9 @@ export function hasFreeAccess(shop, now = new Date()) {
  * @returns {number}
  */
 export function planLimit(name) {
-  return Object.prototype.hasOwnProperty.call(PLAN_LIMITS, name)
-    ? PLAN_LIMITS[name]
+  const plan = canonicalPlanName(name)
+  return Object.prototype.hasOwnProperty.call(PLAN_LIMITS, plan)
+    ? PLAN_LIMITS[plan]
     : 0
 }
 
@@ -112,7 +164,7 @@ export async function getShopSubscription(prisma, shop) {
  * now + GRACE_PERIOD_DAYS and later non-ACTIVE updates preserve it.
  * @param {import('@prisma/client').PrismaClient} prisma
  * @param {string} shop
- * @param {{name: string|null, status: string}} sub
+ * @param {{name: string|null, status: string, handle?: string|null}} sub
  * @param {Date} now
  */
 export async function applySubscriptionUpdate(prisma, shop, sub, now) {
@@ -126,15 +178,19 @@ export async function applySubscriptionUpdate(prisma, shop, sub, now) {
   }
   return prisma.shopSubscription.upsert({
     where: { shop },
-    update: { planName: sub.name, status, graceEndsAt },
-    create: { shop, planName: sub.name, status, graceEndsAt },
+    update: { planName: canonicalPlanName(sub.name, sub.handle), status, graceEndsAt },
+    create: { shop, planName: canonicalPlanName(sub.name, sub.handle), status, graceEndsAt },
   })
 }
 
 const ACTIVE_SUBSCRIPTIONS_QUERY = `#graphql
   query ActiveSubscriptions {
     currentAppInstallation {
-      activeSubscriptions { name status }
+      activeSubscriptions {
+        name
+        status
+        lineItems { plan { pricingDetails { ... on AppRecurringPricing { planHandle } } } }
+      }
     }
   }`
 
@@ -153,7 +209,7 @@ export async function getActivePlanName(admin, shop = null) {
   const body = await res.json()
   const subs = body?.data?.currentAppInstallation?.activeSubscriptions ?? []
   const active = subs.find((s) => s.status === 'ACTIVE')
-  return active?.name ?? null
+  return active ? canonicalPlanName(active.name, planHandleOf(active)) : null
 }
 
 /**
