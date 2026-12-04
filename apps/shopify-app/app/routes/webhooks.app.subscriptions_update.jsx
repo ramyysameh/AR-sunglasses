@@ -12,7 +12,7 @@ export const action = async ({ request }) => {
     await applySubscriptionUpdate(
       db,
       shop,
-      { name: sub.name ?? null, status: sub.status },
+      { name: sub.name ?? null, status: sub.status, handle: sub.plan_handle ?? null },
       new Date(),
     )
   }

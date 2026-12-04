@@ -3,6 +3,8 @@ import {
   PLAN_LIMITS,
   GRACE_PERIOD_DAYS,
   planLimit,
+  canonicalPlanName,
+  aiModelAllowance,
   isServable,
   hasFreeAccess,
   parseFreeAccessUntil,
@@ -16,6 +18,41 @@ function fakeAdmin(activeSubscriptions) {
       new Response(JSON.stringify({ data: { currentAppInstallation: { activeSubscriptions } } })),
   }
 }
+
+describe('canonicalPlanName (Shopify localizes plan names)', () => {
+  it('maps the plan handle to the code plan name, whatever the display language', () => {
+    expect(canonicalPlanName('Débutant', 'starter')).toBe('Starter')
+    expect(canonicalPlanName('增长', 'growth')).toBe('Growth')
+    expect(canonicalPlanName('Pro', 'pro')).toBe('Pro')
+  })
+
+  it('falls back to known translated names when no handle is given', () => {
+    expect(canonicalPlanName('Débutant')).toBe('Starter')
+    expect(canonicalPlanName('增长')).toBe('Growth')
+    expect(canonicalPlanName('Croissance')).toBe('Growth')
+    expect(canonicalPlanName('Starter')).toBe('Starter')
+  })
+
+  it('leaves an unknown plan unknown, so limits still fail closed', () => {
+    expect(canonicalPlanName('Enterprise', 'enterprise')).toBe('Enterprise')
+    expect(canonicalPlanName(null)).toBeNull()
+  })
+
+  it('gives a localized plan its real limits', () => {
+    expect(planLimit('Débutant')).toBe(10)
+    expect(aiModelAllowance('Débutant')).toBe(10)
+    expect(planLimit('增长')).toBe(40)
+  })
+
+  it('reads the plan handle from the live subscription', async () => {
+    const sub = {
+      name: 'Débutant',
+      status: 'ACTIVE',
+      lineItems: [{ plan: { pricingDetails: { __typename: 'AppRecurringPricing', planHandle: 'starter' } } }],
+    }
+    expect(await getActivePlanName(fakeAdmin([sub]), 'someone-else.myshopify.com')).toBe('Starter')
+  })
+})
 
 describe('planLimit', () => {
   it('maps each known plan name to its product cap', () => {
