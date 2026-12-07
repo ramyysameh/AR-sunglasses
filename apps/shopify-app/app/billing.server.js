@@ -169,18 +169,33 @@ export async function getShopSubscription(prisma, shop) {
  */
 export async function applySubscriptionUpdate(prisma, shop, sub, now) {
   const status = sub.status
+  const planName = canonicalPlanName(sub.name, sub.handle)
   let graceEndsAt = null
   if (status !== 'ACTIVE') {
     const existing = await prisma.shopSubscription.findUnique({ where: { shop } })
+    if (isReplacedPlanLapse(existing, planName)) return existing
     graceEndsAt =
       existing?.graceEndsAt ??
       new Date(now.getTime() + GRACE_PERIOD_DAYS * 24 * 3600 * 1000)
   }
   return prisma.shopSubscription.upsert({
     where: { shop },
-    update: { planName: canonicalPlanName(sub.name, sub.handle), status, graceEndsAt },
-    create: { shop, planName: canonicalPlanName(sub.name, sub.handle), status, graceEndsAt },
+    update: { planName, status, graceEndsAt },
+    create: { shop, planName, status, graceEndsAt },
   })
+}
+
+/**
+ * A plan switch fires two webhooks: the new plan ACTIVE and the old plan
+ * CANCELLED, in either order. When the cancel lands last it must not overwrite
+ * the new plan (that cut a paying Pro shop down to "Starter, cancelled").
+ * A lapse only counts when it is for the plan the row currently holds.
+ * @param {{planName: string|null, status: string}|null|undefined} existing
+ * @param {string|null} lapsedPlan canonical name of the non-ACTIVE subscription
+ * @returns {boolean}
+ */
+export function isReplacedPlanLapse(existing, lapsedPlan) {
+  return existing?.status === 'ACTIVE' && existing.planName !== lapsedPlan
 }
 
 const ACTIVE_SUBSCRIPTIONS_QUERY = `#graphql

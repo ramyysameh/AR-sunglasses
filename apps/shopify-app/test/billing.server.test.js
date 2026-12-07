@@ -9,6 +9,8 @@ import {
   hasFreeAccess,
   parseFreeAccessUntil,
   getActivePlanName,
+  applySubscriptionUpdate,
+  isReplacedPlanLapse,
   requireActivePlanForAction,
 } from '../app/billing.server.js'
 
@@ -167,5 +169,59 @@ describe('requireActivePlanForAction', () => {
   it('returns null when a plan is active', async () => {
     const admin = fakeAdmin([{ name: 'Growth', status: 'ACTIVE' }])
     expect(await requireActivePlanForAction(admin)).toBeNull()
+  })
+})
+
+describe('plan switch webhooks (new plan ACTIVE + old plan CANCELLED, any order)', () => {
+  // Minimal in-memory stand-in for prisma.shopSubscription.
+  function fakePrisma() {
+    const rows = new Map()
+    return {
+      rows,
+      shopSubscription: {
+        findUnique: async ({ where }) => rows.get(where.shop) ?? null,
+        upsert: async ({ where, update, create }) => {
+          const row = rows.has(where.shop)
+            ? { ...rows.get(where.shop), ...update }
+            : { ...create }
+          rows.set(where.shop, row)
+          return row
+        },
+      },
+    }
+  }
+  const shop = 's.myshopify.com'
+  const now = new Date('2026-12-05T17:20:42Z')
+
+  it('keeps the new plan when the old plan\'s cancel arrives last', async () => {
+    const prisma = fakePrisma()
+    await applySubscriptionUpdate(prisma, shop, { name: 'Débutant', status: 'ACTIVE' }, now)
+    await applySubscriptionUpdate(prisma, shop, { name: 'Pro', status: 'ACTIVE' }, now)
+    await applySubscriptionUpdate(prisma, shop, { name: 'Débutant', status: 'CANCELLED' }, now)
+    expect(prisma.rows.get(shop)).toMatchObject({ planName: 'Pro', status: 'ACTIVE', graceEndsAt: null })
+  })
+
+  it('ends on the new plan when the cancel arrives first', async () => {
+    const prisma = fakePrisma()
+    await applySubscriptionUpdate(prisma, shop, { name: 'Pro', status: 'ACTIVE' }, now)
+    await applySubscriptionUpdate(prisma, shop, { name: 'Pro', status: 'CANCELLED' }, now)
+    await applySubscriptionUpdate(prisma, shop, { name: 'Starter', status: 'ACTIVE' }, now)
+    expect(prisma.rows.get(shop)).toMatchObject({ planName: 'Starter', status: 'ACTIVE', graceEndsAt: null })
+  })
+
+  it('still applies a real lapse of the current plan', async () => {
+    const prisma = fakePrisma()
+    await applySubscriptionUpdate(prisma, shop, { name: 'Pro', status: 'ACTIVE' }, now)
+    await applySubscriptionUpdate(prisma, shop, { name: 'Pro', status: 'CANCELLED' }, now)
+    const row = prisma.rows.get(shop)
+    expect(row.status).toBe('CANCELLED')
+    expect(row.graceEndsAt.getTime()).toBe(now.getTime() + GRACE_PERIOD_DAYS * 24 * 3600 * 1000)
+  })
+
+  it('isReplacedPlanLapse only skips lapses of a different plan than the active row', () => {
+    expect(isReplacedPlanLapse({ planName: 'Pro', status: 'ACTIVE' }, 'Starter')).toBe(true)
+    expect(isReplacedPlanLapse({ planName: 'Pro', status: 'ACTIVE' }, 'Pro')).toBe(false)
+    expect(isReplacedPlanLapse({ planName: 'Pro', status: 'CANCELLED' }, 'Starter')).toBe(false)
+    expect(isReplacedPlanLapse(null, 'Starter')).toBe(false)
   })
 })
