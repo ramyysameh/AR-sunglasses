@@ -17,6 +17,7 @@ import {
   verifyChainTicket,
   reserveChainStep,
 } from '../photoTryon.server'
+import { recordOpenAiUsage } from '../openAiUsage.server'
 import { isProductPhotoOff } from '../photoTryonControls.server'
 
 // Public endpoint for the photo try-on page (public/photo-tryon/index.html),
@@ -140,6 +141,7 @@ export const action = async ({ request }) => {
       product: firstVersion.bytes,
       productType: firstVersion.contentType,
       accessory: firstVersion.accessory,
+      onUsage: (usage, model) => recordOpenAiUsage(db, { shop, feature: 'photo', model, ref: `photo:${attemptId}`, usage }),
     })
     const addChain = Boolean(plain && chain)
     return Response.json({
@@ -184,7 +186,13 @@ async function chainStep({ form, shop, productId, base, baseType }) {
     const { admin } = await unauthenticated.admin(shop)
     const chain = (await productVersions(admin, productId)).find((v) => v.accessory)
     if (!chain) throw Object.assign(new Error('no chain version'), { code: 'NO_PRODUCT_PHOTO' })
-    const image = await renderAddChain({ base, chain: chain.bytes, chainType: chain.contentType, kind: chain.kind })
+    const image = await renderAddChain({
+      base,
+      chain: chain.bytes,
+      chainType: chain.contentType,
+      kind: chain.kind,
+      onUsage: (usage, model) => recordOpenAiUsage(db, { shop, feature: 'photo', model, ref: `photo:${stepId}`, usage }),
+    })
     return Response.json({ version: toClient(chain, image) }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     await releaseAttempt(db, stepId)

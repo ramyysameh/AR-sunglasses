@@ -62,6 +62,8 @@ export async function purgeShopData(prisma, shop) {
   const photoTryons = await prisma.photoTryon.deleteMany({ where: { shop } })
   // Per-product photo try-on switches; no foreign keys.
   await prisma.photoTryonOff.deleteMany({ where: { shop } })
+  // OpenAI token counts per call; no foreign keys.
+  await prisma.openAiUsage.deleteMany({ where: { shop } })
 
   return {
     storageRefs: assets.length,

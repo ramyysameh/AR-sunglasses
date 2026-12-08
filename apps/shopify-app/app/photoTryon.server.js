@@ -281,11 +281,11 @@ const isRefusal = (error) =>
  * Selfie + product photo -> JPEG bytes of the shopper wearing the glasses
  * (and the chain, for an accessory version).
  */
-export async function renderPhotoTryon({ selfie, selfieType, product, productType, accessory = false }) {
+export async function renderPhotoTryon({ selfie, selfieType, product, productType, accessory = false, onUsage }) {
   return editImage([
     await toFile(selfie, `person.${EXT[selfieType]}`, { type: selfieType }),
     await toFile(product, `sunglasses.${EXT[productType]}`, { type: productType }),
-  ], accessory ? PHOTO_TRYON_ACCESSORY_PROMPT : PHOTO_TRYON_PROMPT)
+  ], accessory ? PHOTO_TRYON_ACCESSORY_PROMPT : PHOTO_TRYON_PROMPT, onUsage)
 }
 
 /**
@@ -295,14 +295,15 @@ export async function renderPhotoTryon({ selfie, selfieType, product, productTyp
  * rendered separately, it redrew the frame from a photo where it is small and
  * worn by a model.
  */
-export async function renderAddChain({ base, chain, chainType, kind = 'chain' }) {
+export async function renderAddChain({ base, chain, chainType, kind = 'chain', onUsage }) {
   return editImage([
     await toFile(base, 'person.jpg', { type: 'image/jpeg' }),
     await toFile(chain, `accessory.${EXT[chainType]}`, { type: chainType }),
-  ], kind === 'charms' ? PHOTO_TRYON_ADD_CHARMS_PROMPT : PHOTO_TRYON_ADD_CHAIN_PROMPT)
+  ], kind === 'charms' ? PHOTO_TRYON_ADD_CHARMS_PROMPT : PHOTO_TRYON_ADD_CHAIN_PROMPT, onUsage)
 }
 
-async function editImage(image, prompt) {
+// onUsage(usage, model) gets the call's token counts once OpenAI has answered.
+async function editImage(image, prompt, onUsage) {
   let response
   try {
     response = await getClient().images.edit({
@@ -321,6 +322,7 @@ async function editImage(image, prompt) {
     if (isRefusal(error)) throw tagged('PHOTO_REFUSED', error.message)
     throw tagged('AI_FAILED', error?.message ?? String(error))
   }
+  if (onUsage && response?.usage) await onUsage(response.usage, PHOTO_MODEL)
   const b64 = response?.data?.[0]?.b64_json
   if (!b64) throw tagged('AI_FAILED', 'no image in response')
   return Buffer.from(b64, 'base64')

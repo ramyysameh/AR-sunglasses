@@ -197,9 +197,31 @@ describe('checkGeneration', () => {
     expect(client.calls.downloaded).toEqual([{ fileId: 'cfile_b', containerId: 'cntr_2' }])
   })
 
+  it('reports the tokens, model and containers a finished job used, even when it failed', async () => {
+    setGeneratorClient(fakeClient({
+      response: {
+        id: 'resp_1',
+        status: 'incomplete',
+        model: 'gpt-6.2-sol-2026-11-20',
+        usage: { input_tokens: 900, output_tokens: 50 },
+        output: [
+          { type: 'code_interpreter_call', container_id: 'cntr_1' },
+          { type: 'code_interpreter_call', container_id: 'cntr_1' },
+        ],
+      },
+    }))
+    const result = await checkGeneration('resp_1')
+    expect(result).toMatchObject({
+      state: 'failed',
+      usage: { input_tokens: 900, output_tokens: 50 },
+      model: 'gpt-6.2-sol-2026-11-20',
+      containers: 1,
+    })
+  })
+
   it('fails with no_glb_output when there is no GLB anywhere', async () => {
     setGeneratorClient(fakeClient({ response: { id: 'resp_1', status: 'completed', output: [] } }))
-    await expect(checkGeneration('resp_1')).resolves.toEqual({ state: 'failed', error: 'no_glb_output' })
+    await expect(checkGeneration('resp_1')).resolves.toMatchObject({ state: 'failed', error: 'no_glb_output' })
   })
 
   it('fails with openai_<status> for failed, incomplete and cancelled jobs, logging why', async () => {
@@ -209,7 +231,7 @@ describe('checkGeneration', () => {
         const error = status === 'failed' ? { code: 'server_error', message: 'boom' } : null
         const incomplete = status === 'incomplete' ? { reason: 'max_output_tokens' } : null
         setGeneratorClient(fakeClient({ response: { id: 'resp_1', status, error, incomplete_details: incomplete } }))
-        await expect(checkGeneration('resp_1')).resolves.toEqual({ state: 'failed', error: `openai_${status}` })
+        await expect(checkGeneration('resp_1')).resolves.toMatchObject({ state: 'failed', error: `openai_${status}` })
         expect(warn).toHaveBeenLastCalledWith(expect.any(String), 'resp_1', status, error, incomplete)
       }
       expect(warn).toHaveBeenCalledTimes(3)
@@ -223,7 +245,7 @@ describe('checkGeneration', () => {
       response: { id: 'resp_1', status: 'completed', output: [citedMessage] },
       fileBytes: Buffer.alloc(MAX_GLB_BYTES + 1),
     }))
-    await expect(checkGeneration('resp_1')).resolves.toEqual({ state: 'failed', error: 'glb_too_large' })
+    await expect(checkGeneration('resp_1')).resolves.toMatchObject({ state: 'failed', error: 'glb_too_large' })
   })
 
   it('fails with output_expired when the container (or its file) is gone', async () => {
@@ -232,13 +254,13 @@ describe('checkGeneration', () => {
         response: { id: 'resp_1', status: 'completed', output: [citedMessage] },
         downloadError: apiError(status),
       }))
-      await expect(checkGeneration('resp_1')).resolves.toEqual({ state: 'failed', error: 'output_expired' })
+      await expect(checkGeneration('resp_1')).resolves.toMatchObject({ state: 'failed', error: 'output_expired' })
     }
     setGeneratorClient(fakeClient({
       response: { id: 'resp_1', status: 'completed', output: [{ type: 'code_interpreter_call', container_id: 'cntr_2' }] },
       listError: apiError(404),
     }))
-    await expect(checkGeneration('resp_1')).resolves.toEqual({ state: 'failed', error: 'output_expired' })
+    await expect(checkGeneration('resp_1')).resolves.toMatchObject({ state: 'failed', error: 'output_expired' })
   })
 
   it('still throws on other download errors, so the next poll tries again', async () => {

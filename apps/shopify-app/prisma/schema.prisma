@@ -161,3 +161,26 @@ model PhotoTryonOff {
 
   @@unique([shop, productId])
 }
+
+// What each OpenAI call used (3D model generation or photo try-on), per shop.
+// Token counts only; the cost is priced by the reader. Kept until shop/redact.
+// `ref` is the OpenAI response id or the photo try-on attempt, so one call is
+// one row however many times it is recorded.
+model OpenAiUsage {
+  id                String   @id @default(uuid())
+  shop              String
+  // 'model' | 'photo'
+  feature           String
+  model             String
+  ref               String   @unique
+  inputTokens       Int      @default(0)
+  cachedInputTokens Int      @default(0)
+  inputImageTokens  Int      @default(0)
+  outputTokens      Int      @default(0)
+  outputImageTokens Int      @default(0)
+  containers        Int      @default(0)
+  createdAt         DateTime @default(now())
+
+  @@index([shop, createdAt])
+  @@index([createdAt])
+}

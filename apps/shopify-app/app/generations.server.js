@@ -1,5 +1,6 @@
 import { aiModelAllowance } from './billing.server.js'
 import { startGeneration, checkGeneration, cancelGeneration } from './modelGenerator.server.js'
+import { recordOpenAiUsage } from './openAiUsage.server.js'
 import { calibrateUpload } from './calibration.server.js'
 import { saveModelGlb, readModelGlb, deleteModelGlb, presignObjectRead } from './storage.server.js'
 import { saveCalibratedModel } from './models.server.js'
@@ -397,6 +398,18 @@ export async function advanceGeneration(prisma, generation, now = new Date()) {
     data: { status: 'collecting' },
   })
   if (claim.count === 0) return prisma.modelGeneration.findUnique({ where: { id: generation.id } })
+
+  // Only the claimer records, once per OpenAI response.
+  if (result.usage) {
+    await recordOpenAiUsage(prisma, {
+      shop: generation.shop,
+      feature: 'model',
+      model: result.model,
+      ref: generation.providerJobId,
+      usage: result.usage,
+      containers: result.containers,
+    })
+  }
 
   try {
     if (timedOut) return await retryOrFail(prisma, generation, 'timeout', now)
