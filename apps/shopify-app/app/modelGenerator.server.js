@@ -175,11 +175,23 @@ async function downloadGlb(response) {
   return Buffer.from(await download.arrayBuffer())
 }
 
+// Code interpreter sessions are billed per container, on top of tokens.
+export function containerCount(response) {
+  const ids = new Set()
+  for (const item of response?.output ?? []) {
+    if (item.type === 'code_interpreter_call' && item.container_id) ids.add(item.container_id)
+  }
+  return ids.size
+}
+
 export async function checkGeneration(providerJobId) {
   const response = await getClient().responses.retrieve(providerJobId)
   if (response.status === 'queued' || response.status === 'in_progress') {
     return { state: 'running' }
   }
+  // A finished job used credit whether or not it produced a model.
+  const spent = { usage: response.usage ?? null, containers: containerCount(response), model: response.model ?? GENERATION_MODEL }
+  const finish = (result) => ({ ...result, ...spent })
   if (response.status !== 'completed') {
     // The row only keeps `openai_<status>`; the detail goes to the logs.
     console.warn(
@@ -189,18 +201,18 @@ export async function checkGeneration(providerJobId) {
       response.error ?? null,
       response.incomplete_details ?? null,
     )
-    return { state: 'failed', error: `openai_${response.status}` }
+    return finish({ state: 'failed', error: `openai_${response.status}` })
   }
   let glbBytes
   try {
     glbBytes = await downloadGlb(response)
   } catch (error) {
-    if (isGone(error)) return { state: 'failed', error: 'output_expired' }
+    if (isGone(error)) return finish({ state: 'failed', error: 'output_expired' })
     throw error
   }
-  if (!glbBytes) return { state: 'failed', error: 'no_glb_output' }
-  if (glbBytes.length > MAX_GLB_BYTES) return { state: 'failed', error: 'glb_too_large' }
-  return { state: 'done', glbBytes, usage: response.usage ?? null }
+  if (!glbBytes) return finish({ state: 'failed', error: 'no_glb_output' })
+  if (glbBytes.length > MAX_GLB_BYTES) return finish({ state: 'failed', error: 'glb_too_large' })
+  return finish({ state: 'done', glbBytes })
 }
 
 /** Best effort: a job that already finished can't be cancelled, and that's fine. */

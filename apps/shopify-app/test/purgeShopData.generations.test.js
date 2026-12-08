@@ -43,6 +43,7 @@ describe('purgeShopData and AI generations', () => {
       modelGeneration: table(generationRows),
       photoTryon: table(photoRows),
       photoTryonOff: table(offRows),
+      openAiUsage: table([]),
     }
 
     const result = await purgeShopData(prisma, SHOP)
