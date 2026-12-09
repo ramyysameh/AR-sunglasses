@@ -30,10 +30,7 @@
 {% if tryon_enabled or request.design_mode != true %}
   {% render 'tryon_core',
     product: block.settings.product,
-    engine_url: block.settings.engine_url,
-    model_url: block.settings.model_url,
-    gscale: block.settings.gscale,
-    button_label: block.settings.button_label,
+    settings: block.settings,
     dialog_id: dialog_id,
     attributes: block.shopify_attributes,
     placement: 'block'
@@ -66,10 +63,42 @@
   "target": "section",
   "settings": [
     { "type": "product", "id": "product", "label": "Product", "autofill": true },
-    { "type": "text", "id": "engine_url", "label": "Try-on engine URL", "default": "https://ar-sunglasses-tryon.vercel.app/tryon/index.html", "info": "Pre-filled with the hosted try-on engine -- only change this if you're running your own instance (e.g. a local dev URL)." },
-    { "type": "text", "id": "model_url", "label": "Model (GLB) URL", "info": "Optional override for a product that is already mapped in the app: upload the .glb under Settings → Files and paste its URL here. Leave blank to use the mapped model. This does not turn try-on on — a product with no model mapped in the app stays hidden either way." },
+    { "type": "header", "content": "Button" },
+    { "type": "text", "id": "button_label", "label": "Label", "default": "Try on" },
+    { "type": "checkbox", "id": "show_icon", "label": "Show camera icon", "default": true },
+    { "type": "select", "id": "button_style", "label": "Style", "default": "filled", "options": [
+      { "value": "filled", "label": "Filled" },
+      { "value": "outline", "label": "Outline" }
+    ] },
+    { "type": "select", "id": "button_width", "label": "Width", "default": "full", "options": [
+      { "value": "full", "label": "Full width" },
+      { "value": "auto", "label": "Fit to label" }
+    ] },
+    { "type": "select", "id": "button_align", "label": "Alignment", "default": "left", "info": "Applies when the width is Fit to label.", "options": [
+      { "value": "left", "label": "Left" },
+      { "value": "center", "label": "Center" },
+      { "value": "right", "label": "Right" }
+    ] },
+    { "type": "header", "content": "Colors" },
+    { "type": "color", "id": "button_color", "label": "Button color", "default": "#171717" },
+    { "type": "color", "id": "text_color", "label": "Label color", "default": "#ffffff", "info": "Filled style only. The outline style uses the button color for its border and label." },
+    { "type": "header", "content": "Text" },
+    { "type": "select", "id": "text_size", "label": "Size", "default": "inherit", "options": [
+      { "value": "inherit", "label": "Match theme" },
+      { "value": "13px", "label": "Small" },
+      { "value": "15px", "label": "Medium" },
+      { "value": "17px", "label": "Large" }
+    ] },
+    { "type": "checkbox", "id": "bold_text", "label": "Bold", "default": true },
+    { "type": "checkbox", "id": "uppercase", "label": "Uppercase", "default": false },
+    { "type": "header", "content": "Shape and spacing" },
+    { "type": "range", "id": "corner_radius", "label": "Corner radius", "min": 0, "max": 30, "step": 1, "unit": "px", "default": 6 },
+    { "type": "range", "id": "button_height", "label": "Height", "min": 36, "max": 64, "step": 2, "unit": "px", "default": 50 },
+    { "type": "range", "id": "margin_top", "label": "Space above", "min": 0, "max": 40, "step": 2, "unit": "px", "default": 14 },
+    { "type": "range", "id": "margin_bottom", "label": "Space below", "min": 0, "max": 40, "step": 2, "unit": "px", "default": 14 },
+    { "type": "header", "content": "Try-on" },
     { "type": "range", "id": "gscale", "label": "Glasses size", "min": 0.5, "max": 2.5, "step": 0.1, "unit": "x", "default": 1, "info": "Scales the glasses on the face. 1 = natural fit; higher = larger. Try ~1.6 if they look too small." },
-    { "type": "text", "id": "button_label", "label": "Button label", "default": "Try on" }
+    { "type": "text", "id": "model_url", "label": "Model (GLB) URL", "info": "Optional override for a product that is already mapped in the app: upload the .glb under Settings → Files and paste its URL here. Leave blank to use the mapped model. This does not turn try-on on — a product with no model mapped in the app stays hidden either way." }
   ]
 }
 {% endschema %}

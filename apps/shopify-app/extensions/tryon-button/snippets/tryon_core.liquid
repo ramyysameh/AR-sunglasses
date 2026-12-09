@@ -5,14 +5,50 @@
   Liquid render gives this snippet an isolated scope, so everything it needs is
   passed in:
     product       product object the button is for
-    engine_url    hosted try-on engine URL
-    model_url     optional GLB URL override (blank = use the mapped model)
-    gscale        glasses size multiplier
-    button_label  button text
+    settings      the calling block's block.settings (label, look, gscale;
+                  model_url on the app block only)
     dialog_id     unique id tying the button to its <dialog>
     attributes    block.shopify_attributes (theme-editor hooks), or blank
     placement     'block' | 'embed'
+
+  Every setting is read with a fallback: a block added before a setting
+  existed may not carry it. Checkboxes are compared to false instead of using
+  `default`, which would turn a merchant's unticked box back into the default.
 {% endcomment %}
+
+{% comment %}
+  The hosted app. Not a merchant setting: the engine, the photo page and the
+  installed report all live here, and a wrong value only ever broke try-on.
+  Keep in step with application_url in shopify.app.toml.
+{% endcomment %}
+{% assign app_origin = 'https://ar-sunglasses-tryon.vercel.app' %}
+{% assign engine_url = app_origin | append: '/tryon/index.html' %}
+
+{% assign model_url = settings.model_url %}
+{% assign gscale = settings.gscale | default: 1 %}
+{% assign button_label = settings.button_label | default: 'Try on' %}
+
+{% comment %}
+  The button's look, from the theme editor. Passed to the styles below as
+  custom properties on the root, so the stylesheet itself stays plain CSS and
+  identical for every instance.
+{% endcomment %}
+{% assign button_color = settings.button_color | default: '#171717' %}
+{% assign text_color = settings.text_color | default: '#ffffff' %}
+{% assign text_size = settings.text_size | default: 'inherit' %}
+{% assign corner_radius = settings.corner_radius | default: 6 %}
+{% assign button_height = settings.button_height | default: 50 %}
+{% assign margin_top = settings.margin_top | default: 14 %}
+{% assign margin_bottom = settings.margin_bottom | default: 14 %}
+{% assign button_align = settings.button_align | default: 'left' %}
+{% assign text_weight = 650 %}
+{% if settings.bold_text == false %}{% assign text_weight = 400 %}{% endif %}
+
+{% capture root_classes %}ar-tryon
+  {%- if settings.button_style == 'outline' %} ar-tryon--outline{% endif -%}
+  {%- if settings.button_width == 'auto' %} ar-tryon--fit{% endif -%}
+  {%- if settings.uppercase == true %} ar-tryon--upper{% endif -%}
+{% endcapture %}
 
 {% assign product_gid = 'gid://shopify/Product/' | append: product.id %}
 
@@ -28,24 +64,11 @@
 {% assign tryon_enabled = product.metafields["$app:tryon"].enabled.value %}
 
 {% comment %}
-  Where to report that this block rendered. Derived from engine_url rather than
-  hard-coded so a merchant running their own instance reports to their own app.
-  Skipped entirely if engine_url has been pointed somewhere without the /tryon/
-  path, because then we cannot know the app's origin and a guessed URL would be
-  worse than no signal.
-{% endcomment %}
-{% assign app_origin = '' %}
-{% if engine_url contains '/tryon/' %}
-  {% assign app_origin = engine_url | split: '/tryon/' | first %}
-{% endif %}
-
-{% comment %}
   Photo try-on (spec 2026-11-11): a second button where the shopper uploads a
   selfie and the app returns it with the glasses on. Built for specific stores,
   so it only renders for the myshopify domains listed here. This only hides the
   button -- the app checks its own PHOTO_TRYON_SHOPS list on every request, so
-  keep the two in step when adding a store. Needs the app origin to reach the
-  photo page, like the installed report above.
+  keep the two in step when adding a store.
 
   Independent of the 3D model: it shows on every product of a listed store,
   mapped or not, unless the merchant switched it off for that product in the
@@ -53,7 +76,7 @@
 {% endcomment %}
 {% assign photo_tryon_shops = 'qirpee-w4.myshopify.com,ar-tryon-dev-xbqbnjhd.myshopify.com' | split: ',' %}
 {% assign photo_tryon = false %}
-{% if app_origin != blank and photo_tryon_shops contains shop.permanent_domain %}
+{% if photo_tryon_shops contains shop.permanent_domain %}
   {% unless product.metafields["$app:tryon"].photo_off.value == true %}
     {% assign photo_tryon = true %}
   {% endunless %}
@@ -62,11 +85,12 @@
 
 {% if tryon_enabled or photo_tryon %}
 <div
-  class="ar-tryon"
+  class="{{ root_classes | strip }}"
+  style="--ar-tryon-color: {{ button_color }}; --ar-tryon-label: {{ text_color }};{% if text_size != 'inherit' %} --ar-tryon-size: {{ text_size }};{% endif %} --ar-tryon-weight: {{ text_weight }}; --ar-tryon-radius: {{ corner_radius }}px; --ar-tryon-height: {{ button_height }}px; --ar-tryon-space-above: {{ margin_top }}px; --ar-tryon-space-below: {{ margin_bottom }}px; --ar-tryon-align: {{ button_align }};"
   data-ar-tryon-placement="{{ placement }}"
   {% if request.design_mode %}
     data-ar-tryon-design-mode="true"
-  {% elsif app_origin != blank and tryon_enabled %}
+  {% elsif tryon_enabled %}
     data-ar-tryon-installed-url="{{ app_origin }}/api/tryon-installed?shop={{ shop.permanent_domain | url_encode }}&productId={{ product_gid | url_encode }}"
   {% endif %}
   {{ attributes }}
@@ -79,11 +103,13 @@
   {% endif %}
   {% if tryon_enabled %}
   <button class="ar-tryon__open" type="button" commandfor="{{ dialog_id }}" command="show-modal">
+    {% unless settings.show_icon == false %}
     <svg class="ar-tryon__open-icon" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M14.5 4 16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l1.5-3h5Z"></path>
       <circle cx="12" cy="13" r="3"></circle>
     </svg>
-    <span>{{ button_label | default: 'Try on' }}</span>
+    {% endunless %}
+    <span>{{ button_label | escape }}</span>
   </button>
 
   <dialog id="{{ dialog_id }}" class="ar-tryon__dialog" aria-label="Sunglasses virtual try-on">
@@ -92,26 +118,24 @@
         <path d="m18 6-12 12M6 6l12 12"></path>
       </svg>
     </button>
-    {% if engine_url != blank %}
-      <iframe
-        class="ar-tryon__frame"
-        allow="camera; fullscreen"
-        src="{{ engine_url }}?shop={{ shop.permanent_domain | url_encode }}&productId={{ product_gid | url_encode }}{% if model_url != blank %}&model={{ model_url | url_encode }}{% endif %}&gscale={{ gscale }}"
-        loading="lazy"
-      ></iframe>
-    {% else %}
-      <p class="ar-tryon__missing">Set the try-on engine URL in the block settings.</p>
-    {% endif %}
+    <iframe
+      class="ar-tryon__frame"
+      allow="camera; fullscreen"
+      src="{{ engine_url }}?shop={{ shop.permanent_domain | url_encode }}&productId={{ product_gid | url_encode }}{% if model_url != blank %}&model={{ model_url | url_encode }}{% endif %}&gscale={{ gscale }}"
+      loading="lazy"
+    ></iframe>
   </dialog>
   {% endif %}
 
   {% if photo_tryon %}
     <button class="ar-tryon__open ar-tryon__open--photo{% unless tryon_enabled %} ar-tryon__open--solo{% endunless %}" type="button" commandfor="{{ photo_dialog_id }}" command="show-modal">
+      {% unless settings.show_icon == false %}
       <svg class="ar-tryon__open-icon" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="3" y="4" width="18" height="16" rx="2"></rect>
         <circle cx="9" cy="10" r="2"></circle>
         <path d="m21 16-5-5-9 9"></path>
       </svg>
+      {% endunless %}
       <span>Try on with a photo</span>
     </button>
 
@@ -241,30 +265,35 @@
 </script>
 
 <style>
+  /* The look comes from the merchant's theme-editor settings, set as custom
+     properties on .ar-tryon by the markup above. Each var() carries the
+     original default so the button still renders if one is missing. */
   .ar-tryon__open {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.65rem;
     width: 100%;
-    min-height: 50px;
-    padding: 0.8rem 1.25rem;
-    border: 1px solid #171717;
-    border-radius: 6px;
-    background: #171717;
-    color: #ffffff;
+    min-height: var(--ar-tryon-height, 50px);
+    padding: 0.6rem 1.25rem;
+    border: 1px solid var(--ar-tryon-color, #171717);
+    border-radius: var(--ar-tryon-radius, 6px);
+    background: var(--ar-tryon-color, #171717);
+    color: var(--ar-tryon-label, #ffffff);
     font: inherit;
-    font-weight: 650;
+    font-size: var(--ar-tryon-size, inherit);
+    font-weight: var(--ar-tryon-weight, 650);
     line-height: 1.2;
     letter-spacing: 0;
+    text-transform: none;
     cursor: pointer;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
     transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 120ms ease;
     -webkit-tap-highlight-color: transparent;
   }
   .ar-tryon__open:hover {
-    border-color: #000000;
-    background: #000000;
+    border-color: color-mix(in srgb, var(--ar-tryon-color, #171717) 85%, #000000);
+    background: color-mix(in srgb, var(--ar-tryon-color, #171717) 85%, #000000);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
     transform: translateY(-1px);
   }
@@ -273,22 +302,44 @@
     transform: translateY(0);
   }
   .ar-tryon__open:focus-visible {
-    outline: 3px solid rgba(17, 17, 17, 0.3);
+    outline: 3px solid color-mix(in srgb, var(--ar-tryon-color, #171717) 35%, transparent);
     outline-offset: 3px;
   }
-  /* Photo try-on: same size, outlined, so the live try-on stays the main action. */
+  /* Outline style, and the photo try-on button (outlined so the live try-on
+     stays the main action): the button color draws the border and label. */
+  .ar-tryon--outline .ar-tryon__open,
+  .ar-tryon__open--photo {
+    background: transparent;
+    color: var(--ar-tryon-color, #171717);
+    box-shadow: none;
+  }
+  .ar-tryon--outline .ar-tryon__open:hover,
+  .ar-tryon__open--photo:hover {
+    border-color: var(--ar-tryon-color, #171717);
+    background: color-mix(in srgb, var(--ar-tryon-color, #171717) 8%, transparent);
+    box-shadow: none;
+  }
   .ar-tryon__open--photo {
     margin-top: 10px;
-    background: #ffffff;
-    color: #171717;
   }
   /* No live try-on on this product: the photo button is the only one. */
   .ar-tryon__open--photo.ar-tryon__open--solo {
     margin-top: 0;
   }
-  .ar-tryon__open--photo:hover {
-    background: #f3f3f3;
-    color: #000000;
+  .ar-tryon--upper .ar-tryon__open {
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  /* Fit to label: the button sizes to its text and the root aligns it. */
+  .ar-tryon--fit {
+    text-align: var(--ar-tryon-align, left);
+  }
+  .ar-tryon--fit .ar-tryon__open {
+    width: auto;
+  }
+  .ar-tryon--fit .ar-tryon__open--photo {
+    margin-top: 0;
+    margin-left: 10px;
   }
   /* The floating pill (embed with no product form) stays a single button. */
   .ar-tryon.ar-tryon--floating .ar-tryon__open--photo {
@@ -373,11 +424,6 @@
     height: 100%;
     border: 0;
   }
-  .ar-tryon__missing {
-    color: #fff;
-    padding: 1rem;
-    font: inherit;
-  }
   @media (prefers-reduced-motion: reduce) {
     .ar-tryon__open,
     .ar-tryon__close {
@@ -395,11 +441,11 @@
   }
 
   /* Breathing room above and below so the button doesn't butt up against Add to
-     cart or whatever block the merchant put next to it. Vertical only: the
-     button is full-width to line up with the theme's own buttons, and side
-     margins would inset it out of that column. */
+     cart or whatever block the merchant put next to it (both adjustable in the
+     theme editor). Vertical only: the button is full-width to line up with the
+     theme's own buttons, and side margins would inset it out of that column. */
   .ar-tryon {
-    margin: 14px 0;
+    margin: var(--ar-tryon-space-above, 14px) 0 var(--ar-tryon-space-below, 14px);
   }
 
   /* The app embed is the store's on/off switch for try-on. A block placed in a
