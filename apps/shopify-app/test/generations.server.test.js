@@ -165,9 +165,9 @@ describe('createGeneration', () => {
     expect(deps.start).not.toHaveBeenCalled()
   })
 
-  it('queues a sixth concurrent generation instead of refusing it', async () => {
+  it('queues one more concurrent generation than LIMITS.running instead of refusing it', async () => {
     const prisma = createFakePrisma()
-    await seed(prisma, ['running', 'running', 'running', 'running', 'collecting'], { startedAt: NOW })
+    await seed(prisma, [...Array(generations.LIMITS.running - 1).fill('running'), 'collecting'], { startedAt: NOW })
     const g = await generations.createGeneration(prisma, { shop: SHOP, shopGid: SHOP_GID, photoRefs: PHOTOS, now: NOW })
     expect(g).toMatchObject({ status: 'queued', startedAt: null })
     expect(deps.start).not.toHaveBeenCalled()
@@ -235,7 +235,7 @@ describe('createGeneration', () => {
     const prisma = createFakePrisma()
     const parent = await prisma.modelGeneration.create({ data: row({ status: 'ready', glbRef: 'generations/p.glb' }) })
     deps.objects.set('generations/p.glb', Buffer.from('p'))
-    await seed(prisma, Array(5).fill('running'), { startedAt: NOW, photoSetId: 'busy' })
+    await seed(prisma, Array(generations.LIMITS.running).fill('running'), { startedAt: NOW, photoSetId: 'busy' })
     const g = await generations.createGeneration(prisma, { shop: SHOP, shopGid: SHOP_GID, retryOf: parent.id, now: NOW })
     expect(g).toMatchObject({ status: 'queued', startedAt: null })
     expect((await prisma.modelGeneration.findUnique({ where: { id: parent.id } })).status).toBe('ready')
@@ -1065,10 +1065,10 @@ describe('product-sourced generations', () => {
 describe('start queue', () => {
   const t = (min) => new Date(NOW.getTime() - min * 60_000)
 
-  it('starts up to 5 at once and queues the rest without calling OpenAI', async () => {
+  it('starts up to LIMITS.running at once and queues the rest without calling OpenAI', async () => {
     const prisma = createFakePrisma()
     deps.start.mockResolvedValue({ providerJobId: 'resp_x' })
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < generations.LIMITS.running; i += 1) {
       await prisma.modelGeneration.create({ data: row({ status: 'running', startedAt: NOW, photoSetId: `s${i}` }) })
     }
     const g = await generations.createGeneration(prisma, { shop: SHOP, shopGid: SHOP_GID, photoRefs: PHOTOS, now: NOW })
@@ -1080,7 +1080,7 @@ describe('start queue', () => {
 
   it('counts a row that is mid-start as holding a slot', async () => {
     const prisma = createFakePrisma()
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < generations.LIMITS.running - 1; i += 1) {
       await prisma.modelGeneration.create({ data: row({ status: 'running', startedAt: NOW, photoSetId: `s${i}` }) })
     }
     await prisma.modelGeneration.create({ data: row({ status: 'queued', startedAt: NOW, photoSetId: 'starting' }) })
@@ -1092,7 +1092,7 @@ describe('start queue', () => {
   it('startQueued starts the oldest waiting rows while slots are free', async () => {
     const prisma = createFakePrisma()
     deps.start.mockResolvedValue({ providerJobId: 'resp_q' })
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < generations.LIMITS.running - 2; i += 1) {
       await prisma.modelGeneration.create({ data: row({ status: 'running', startedAt: NOW, photoSetId: `s${i}` }) })
     }
     const older = await prisma.modelGeneration.create({ data: row({ status: 'queued', createdAt: t(3), photoSetId: 'q1' }) })

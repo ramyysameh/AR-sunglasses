@@ -40,7 +40,7 @@ const PRE_INSERT_CODES = new Set(['BAD_PHOTOS', 'TOO_MANY_RUNNING', 'DAILY_LIMIT
 
 const MESSAGES = {
   BAD_PHOTOS: 'Choose 3 or 4 photos (front and sides work best).',
-  BAD_PRODUCTS: 'Choose 1 to 5 products.',
+  BAD_PRODUCTS: 'Choose 1 to 10 products.',
   BAD_PHOTO: "One of the photos couldn't be used. Use JPG, PNG or WebP photos of 10 MB or less, or choose different product photos.",
   NOT_FOUND: 'That model is no longer available. Refresh the page.',
   PRODUCT_NOT_FOUND: 'That product is no longer available. Pick another one.',
@@ -50,7 +50,7 @@ const MESSAGES = {
   GLB_MISSING: "This model's file is no longer available. Try generating it again.",
   ALLOWANCE_USED: "You've used all the AI models included in your plan. Upgrade your plan to create more.",
   TOO_MANY_RUNNING: 'Too many models are being generated. Wait for one to finish.',
-  DAILY_LIMIT: "You've reached today's limit of 100 AI generations. Try again tomorrow.",
+  DAILY_LIMIT: "You've reached today's limit of 200 AI generations. Try again tomorrow.",
 }
 
 const SHOP_ID_QUERY = `#graphql
@@ -222,7 +222,7 @@ export const action = async ({ request }) => {
       if (
         !Array.isArray(items) ||
         items.length < 1 ||
-        items.length > 5 ||
+        items.length > 10 ||
         new Set(stringIds).size !== stringIds.length
       ) {
         throw Object.assign(new Error('bad product list'), { code: 'BAD_PRODUCTS' })

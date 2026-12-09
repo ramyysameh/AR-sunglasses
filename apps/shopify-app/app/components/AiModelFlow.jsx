@@ -89,7 +89,7 @@ export function canGenerateFromProduct(selected) {
   return selected.length >= 3 && selected.length <= 4
 }
 
-export const MAX_PRODUCTS = 5
+export const MAX_PRODUCTS = 10
 
 export function pickedFromLookup(product, images) {
   return { id: product.id, title: product.title, images, selected: defaultImageSelection(images) }

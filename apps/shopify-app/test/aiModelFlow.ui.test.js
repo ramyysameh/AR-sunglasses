@@ -207,7 +207,7 @@ describe('bulk product generation', () => {
       .toBe("Couldn't load photos for 2 products. Try choosing them again.")
   })
 
-  it('allows at most 5 products', () => {
-    expect(MAX_PRODUCTS).toBe(5)
+  it('allows at most 10 products', () => {
+    expect(MAX_PRODUCTS).toBe(10)
   })
 })

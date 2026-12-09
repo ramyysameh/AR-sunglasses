@@ -111,7 +111,7 @@ export default function AiProductSource({ picked, disabled, onChoose, onToggle, 
         <s-button variant={picked.length ? 'secondary' : 'primary'} disabled={disabled} onClick={onChoose}>
           {picked.length ? 'Change products' : 'Choose products'}
         </s-button>
-        <s-text color="subdued">Up to 5 products at a time.</s-text>
+        <s-text color="subdued">Up to 10 products at a time.</s-text>
       </s-stack>
       {picked.length > 0 && (
         <s-text color="subdued">
