@@ -432,8 +432,8 @@ describe('create-from-products', () => {
     }
   })
 
-  it('refuses an empty list or more than 5 products', async () => {
-    for (const ids of [[], ['1', '2', '3', '4', '5', '6']]) {
+  it('refuses an empty list or more than 10 products', async () => {
+    for (const ids of [[], ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']]) {
       const res = await api.action(post({ intent: 'create-from-products', items: items(ids) }))
       expect(res.status).toBe(400)
       expect((await res.json()).code).toBe('BAD_PRODUCTS')

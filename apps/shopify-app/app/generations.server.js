@@ -17,8 +17,8 @@ import { tagged } from './errors.server.js'
  */
 
 export const LIMITS = {
-  running: 5,
-  perDay: 100,
+  running: 10,
+  perDay: 200,
   retries: 3,
   timeoutMs: 15 * 60 * 1000,
   retentionDays: 30,

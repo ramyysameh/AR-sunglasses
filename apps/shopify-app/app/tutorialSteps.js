@@ -5,10 +5,10 @@ export const TUTORIAL_STEPS = [
   {
     id: 'create',
     title: '1. Create 3D models',
-    intro: 'On Workspace, choose up to 5 products. We build each 3D model from the product photos.',
+    intro: 'On Workspace, choose up to 10 products. We build each 3D model from the product photos.',
     image: { src: '/tutorial/create.png', alt: 'Create with AI on the Workspace page with two products picked', width: 1280, height: 654 },
     marks: [
-      { n: 1, kind: 'box', x: 13.05, y: 12.84, w: 10.63, h: 5.81, caption: 'Choose products: pick up to 5 from your store.' },
+      { n: 1, kind: 'box', x: 13.05, y: 12.84, w: 10.63, h: 5.81, caption: 'Choose products: pick up to 10 from your store.' },
       { n: 2, kind: 'arrow', x: 50, y: 45.9, toX: 37.5, toY: 44.3, caption: 'Tick 3 or 4 clear photos per product. The first 4 are ticked for you.' },
       { n: 3, kind: 'circle', x: 19.8, y: 94.1, w: 15.6, h: 7.65, caption: 'Generate. Each model takes a few minutes; you can leave the page.' },
     ],
