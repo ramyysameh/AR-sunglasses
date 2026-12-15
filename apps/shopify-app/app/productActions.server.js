@@ -3,6 +3,21 @@ import { mapProductToModel, markFitReviewed } from './models.server'
 import { publishMapping, unpublishMapping } from './tryonMetafield.server'
 import { deleteMappingWithRecovery } from './productMappingRecovery.server'
 import { getActivePlanName, planLimit } from './billing.server'
+import { resolveVariantScope } from './productVariants.server'
+import { parseVariantIdsField } from './variantScope'
+
+// The variants the merchant picked, checked against Shopify. `variantIds: null`
+// when the form had no variant field (Change model), so the stored scope stays.
+async function variantScopeFromForm(admin, form, productId) {
+  const requested = parseVariantIdsField(form.get('variantIds'))
+  if (requested === null) return { variantIds: null }
+  try {
+    return await resolveVariantScope(admin, productId, requested)
+  } catch (e) {
+    console.error('variant scope lookup failed', e)
+    return { error: "Couldn't check the variants with Shopify. Try again." }
+  }
+}
 
 export async function handleProductAction({ request, admin, shop }) {
   const activePlan = await getActivePlanName(admin, shop)
@@ -19,6 +34,8 @@ export async function handleProductAction({ request, admin, shop }) {
     if (!productId || !modelAssetId) {
       return { error: 'Pick a product and a model.' }
     }
+    const scope = await variantScopeFromForm(admin, form, productId)
+    if (scope.error) return { error: scope.error }
     // Grandfather existing: only a genuinely NEW product counts against the cap.
     // mapProductToModel upserts on (shop, productId), so a re-map is not new.
     const existing = await prisma.productMapping.findUnique({
@@ -35,8 +52,9 @@ export async function handleProductAction({ request, admin, shop }) {
     // open since another session deleted it, or a tampered form. Either way the
     // merchant gets the modal's banner, not a raw framework error page, and the
     // internal message stays in the log.
+    let mapping
     try {
-      await mapProductToModel(prisma, shop, productId, modelAssetId, productHandle)
+      mapping = await mapProductToModel(prisma, shop, productId, modelAssetId, productHandle, scope.variantIds ?? undefined)
     } catch (e) {
       console.error('mapProductToModel failed', e)
       return { error: "That model isn't available any more. Pick another one." }
@@ -45,7 +63,7 @@ export async function handleProductAction({ request, admin, shop }) {
     // renders only where this metafield exists, so a failure here means a
     // mapping visible in the admin but not on the product page.
     try {
-      await publishMapping(admin, productId)
+      await publishMapping(admin, productId, mapping?.variantIds ?? [])
     } catch (e) {
       console.error('try-on metafield publish failed', e)
       return {
@@ -56,6 +74,31 @@ export async function handleProductAction({ request, admin, shop }) {
       }
     }
     return { mapped: true }
+  }
+
+  if (intent === 'set-variants') {
+    const productId = form.get('productId')?.toString().trim()
+    if (!productId) return { error: 'Missing product.' }
+    const existing = await prisma.productMapping.findUnique({
+      where: { shop_productId: { shop, productId } },
+    })
+    if (!existing) return { error: "This product doesn't have try-on any more." }
+    const scope = await variantScopeFromForm(admin, form, productId)
+    if (scope.error) return { error: scope.error }
+    const variantIds = scope.variantIds ?? []
+    // Storefront first: if Shopify refuses, nothing changed anywhere and the
+    // merchant can simply try again.
+    try {
+      await publishMapping(admin, productId, variantIds)
+    } catch (e) {
+      console.error('try-on variants publish failed', e)
+      return { error: "The variants couldn't be updated on your storefront. Nothing was changed; try again." }
+    }
+    await prisma.productMapping.update({
+      where: { shop_productId: { shop, productId } },
+      data: { variantIds },
+    })
+    return { variantsUpdated: true, productId, variantIds }
   }
 
   if (intent === 'mark-fit-reviewed') {

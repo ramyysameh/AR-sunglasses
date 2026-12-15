@@ -78,6 +78,11 @@ model ProductMapping {
   productHandle String?
   modelAsset   ModelAsset @relation(fields: [modelAssetId], references: [id])
   modelAssetId String
+  // The variants try-on is for, as ProductVariant GIDs. Empty = every variant
+  // (the default, and what every mapping meant before variants existed). The
+  // storefront hides the button while the shopper has any other variant
+  // selected (tryonMetafield.server.js publishes it as $app:tryon.variants).
+  variantIds   String[]   @default([])
   createdAt    DateTime   @default(now())
   // Two different facts, deliberately kept apart. blockSeenAt says the theme
   // block rendered the button on a storefront product page -- i.e. the merchant

@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types -- plain JSX component, no PropTypes library in use */
 import StatusBadge from './StatusBadge'
 import TopLevelAdminAction from './TopLevelAdminAction'
+import { variantScopeLabel } from '../variantScope'
 
 // Badges name the state; the Actions column names what to do about it. A
 // badge reading "Add to theme" next to an "Add to theme" button said the same
@@ -49,6 +50,13 @@ export function primaryActionFor(mapping, pricingUrl) {
     return { id: 'plans', label: 'View plans', href: pricingUrl }
   }
   return null
+}
+
+// Worth offering only when the product has more than its default variant, or
+// when it is already narrowed (so a merchant can always widen it again).
+export function hasVariantChoice(mapping) {
+  if (mapping?.variantIds?.length) return true
+  return mapping?.product?.hasOnlyDefaultVariant === false
 }
 
 function modelName(modelAsset) {
@@ -140,6 +148,8 @@ export default function ProductOperationsList({
   onChangeModel,
   onReviewFit,
   onRemove,
+  // Optional: offered for products that have variants.
+  onChooseVariants = null,
   // (slot) => filter bar. Rendered into s-table's filters slot, and above the
   // "no matches" message so a search that matches nothing can be undone.
   renderFilters = null,
@@ -185,7 +195,14 @@ export default function ProductOperationsList({
               <s-table-cell>
                 <s-stack className="workspace-product-cell" direction="inline" gap="small-500" alignItems="center">
                   <ProductImage product={mapping.product} />
-                  <s-text type="strong">{title}</s-text>
+                  <s-stack direction="block" gap="none">
+                    <s-text type="strong">{title}</s-text>
+                    {variantScopeLabel(mapping.variantIds, mapping.product?.totalVariants) && (
+                      <s-text color="subdued">
+                        {variantScopeLabel(mapping.variantIds, mapping.product?.totalVariants)}
+                      </s-text>
+                    )}
+                  </s-stack>
                 </s-stack>
               </s-table-cell>
               <s-table-cell><span className="workspace-long-text">{modelName(mapping.modelAsset)}</span></s-table-cell>
@@ -218,6 +235,9 @@ export default function ProductOperationsList({
                     )}
                     {primaryAction?.id !== 'choose-model' && (
                       <s-button icon="edit" onClick={() => onChangeModel(mapping)}>Change model</s-button>
+                    )}
+                    {onChooseVariants && hasVariantChoice(mapping) && (
+                      <s-button icon="variant" onClick={() => onChooseVariants(mapping)}>Choose variants</s-button>
                     )}
                     <s-button icon="delete" tone="critical" onClick={() => onRemove(mapping)}>
                       Remove try-on

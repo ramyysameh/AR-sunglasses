@@ -5,6 +5,7 @@ import { useAppBridge } from '@shopify/app-bridge-react'
 import { ModelUploadFlow } from './ModelUploadFlow'
 import ModelPicker from './ModelPicker'
 import PreviewPanel from './PreviewPanel'
+import { pickedVariantIds, pickerSelection, toVariantScope } from '../variantScope'
 
 export const initialAddTryOnState = {
   open: false,
@@ -72,9 +73,19 @@ export function initialModelAsset(assets, initialModelId) {
   return assets.find((asset) => asset.id === initialModelId && isReady(asset)) ?? null
 }
 
-function productFromSelection(product) {
+export function productFromSelection(product) {
+  const variants = (product.variants ?? [])
+    .filter((variant) => variant?.id)
+    .map((variant) => ({ id: variant.id, title: variant.title || variant.displayName || 'Variant' }))
+  const totalVariants = Number.isFinite(product.totalVariants) ? product.totalVariants : null
   return {
     id: product.id,
+    // The variants ticked in the picker, and the stored scope they amount to:
+    // [] when the whole product is ticked (or it only has one variant).
+    variants,
+    variantIds: toVariantScope(pickedVariantIds(product), totalVariants ?? undefined),
+    totalVariants,
+    hasOnlyDefaultVariant: product.hasOnlyDefaultVariant ?? (totalVariants === 1),
     title: product.title,
     handle: product.handle || '',
     imageUrl: product.images?.[0]?.originalSrc ?? product.featuredImage?.originalSrc ?? null,
@@ -111,6 +122,17 @@ function ModelStep({ assets, selectedId, onPick, onUploaded }) {
       <ModelUploadFlow embedded onUploaded={onUploaded} />
     </s-stack>
   )
+}
+
+// Which variants the button will show on, said in the merchant's terms.
+export function variantSummary(product) {
+  if (!product || product.hasOnlyDefaultVariant) return null
+  if (!product.variantIds?.length) return 'Try-on shows on every variant of this product.'
+  const titles = product.variants
+    .filter((variant) => product.variantIds.includes(variant.id))
+    .map((variant) => variant.title)
+  const count = product.totalVariants ? ` (${product.variantIds.length} of ${product.totalVariants})` : ''
+  return `Try-on shows only on: ${titles.join(', ')}${count}. Other variants won't show the Try-on button.`
 }
 
 function ProductSummary({ product }) {
@@ -219,7 +241,12 @@ export function AddTryOnFlow({ assets, initialModelId, open, onClose, onPublishe
 
   const pickProduct = async () => {
     if (!state.modelAsset) return
-    const selection = await shopify.resourcePicker({ type: 'product', action: 'select' })
+    const selection = await shopify.resourcePicker({
+      type: 'product',
+      action: 'select',
+      // Reopening keeps what was ticked, variants included.
+      ...(state.product ? { selectionIds: [pickerSelection(state.product.id, state.product.variantIds)] } : {}),
+    })
     if (selection?.[0]) {
       dispatch({ type: 'product-selected', product: productFromSelection(selection[0]) })
     }
@@ -262,12 +289,16 @@ export function AddTryOnFlow({ assets, initialModelId, open, onClose, onPublishe
               </s-button>
               {state.product && <ProductSummary product={state.product} />}
             </s-stack>
+            <s-text color="subdued">
+              Try-on for some colours only? Open the product in the picker and tick just those variants.
+            </s-text>
           </s-stack>
         )}
 
         {state.step === 'review' && previewMapping && (
           <s-stack direction="block" gap="large-100">
             <ProductSummary product={state.product} />
+            {variantSummary(state.product) && <s-paragraph>{variantSummary(state.product)}</s-paragraph>}
             <s-text type="strong">{modelName(state.modelAsset)}</s-text>
             <PreviewPanel mapping={previewMapping} showPhonePreview={false} />
             {state.error && (
@@ -299,6 +330,7 @@ export function AddTryOnFlow({ assets, initialModelId, open, onClose, onPublishe
           <input type="hidden" name="productId" value={state.product.id} />
           <input type="hidden" name="productHandle" value={state.product.handle || ''} />
           <input type="hidden" name="modelAssetId" value={state.modelAsset.id} />
+          <input type="hidden" name="variantIds" value={JSON.stringify(state.product.variantIds ?? [])} />
           <s-button
             slot="primary-action"
             type="submit"

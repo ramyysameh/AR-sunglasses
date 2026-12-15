@@ -104,6 +104,14 @@ describe('map action', () => {
         type: 'boolean',
         value: 'true',
       },
+      // Every variant: a new mapping with no variants picked.
+      {
+        ownerId: productId,
+        namespace: '$app:tryon',
+        key: 'variants',
+        type: 'json',
+        value: '[]',
+      },
     ])
   })
 
@@ -134,6 +142,7 @@ describe('unmap action', () => {
     expect(deletes).toHaveLength(1)
     expect(deletes[0].variables.metafields).toEqual([
       { ownerId: productId, namespace: '$app:tryon', key: 'enabled' },
+      { ownerId: productId, namespace: '$app:tryon', key: 'variants' },
     ])
   })
 

@@ -43,6 +43,8 @@ const {
   initialAddTryOnState,
   initialModelAsset,
   modelName,
+  productFromSelection,
+  variantSummary,
 } = await import('../app/components/AddTryOnFlow.jsx')
 const { normalizeUploadedAsset } = await import('../app/components/ModelUploadFlow.jsx')
 
@@ -288,9 +290,50 @@ describe('AddTryOnFlow interactions', () => {
       productId: 'gid://shopify/Product/1',
       productHandle: 'aviator',
       modelAssetId: 'ready-model',
+      variantIds: '[]',
     })
     expect(findElements(flow, 's-thumbnail')[0].props.src).toBe('https://cdn.example/aviator.jpg')
     expect(button(flow, 'Publish try-on')).toBeDefined()
+  })
+
+  it('posts only the variants ticked in the picker and says so on review', async () => {
+    harness.reducerState = {
+      ...initialAddTryOnState,
+      open: true,
+      step: 'product',
+      modelAsset: assets[0],
+    }
+    harness.resourcePicker.mockResolvedValue([{
+      id: 'gid://shopify/Product/1',
+      title: 'Icon',
+      handle: 'icon',
+      images: [],
+      hasOnlyDefaultVariant: false,
+      totalVariants: 4,
+      variants: [{ id: 'gid://shopify/ProductVariant/11', title: 'Candy Pink' }],
+    }])
+
+    let flow = AddTryOnFlow({ assets, open: true, onClose: vi.fn(), onPublished: vi.fn() })
+    await button(flow, 'Select product').props.onClick()
+    flow = AddTryOnFlow({ assets, open: true, onClose: vi.fn(), onPublished: vi.fn() })
+
+    const variantIds = findElements(flow, 'input').find((input) => input.props.name === 'variantIds')
+    expect(JSON.parse(variantIds.props.value)).toEqual(['gid://shopify/ProductVariant/11'])
+    const summary = findElements(flow, 's-paragraph').map((p) => [].concat(p.props.children).join(''))
+    expect(summary.some((text) => text.includes('Candy Pink (1 of 4)'))).toBe(true)
+  })
+
+  it('treats a whole product ticked in the picker as every variant', () => {
+    const product = productFromSelection({
+      id: 'gid://shopify/Product/1',
+      title: 'Icon',
+      totalVariants: 2,
+      hasOnlyDefaultVariant: false,
+      variants: [{ id: 'gid://shopify/ProductVariant/11', title: 'A' }, { id: 'gid://shopify/ProductVariant/12', title: 'B' }],
+    })
+    expect(product.variantIds).toEqual([])
+    expect(variantSummary(product)).toBe('Try-on shows on every variant of this product.')
+    expect(variantSummary({ ...product, hasOnlyDefaultVariant: true })).toBeNull()
   })
 
   it('offers one retry action without losing either selection after failure', () => {
