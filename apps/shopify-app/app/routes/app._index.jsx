@@ -22,6 +22,7 @@ import PreviewPanel from '../components/PreviewPanel'
 import EmbedOffBanner from '../components/EmbedOffBanner'
 import SetupSteps from '../components/SetupSteps'
 import { useEmbedActive } from '../components/useEmbedActive'
+import { useChooseVariants } from '../components/useChooseVariants'
 import ProductOperationsList, { filterWorkspaceMappings } from '../components/ProductOperationsList'
 import WorkspaceFilters from '../components/WorkspaceFilters'
 import WorkspaceGuide from '../components/WorkspaceGuide'
@@ -370,6 +371,7 @@ export default function Workspace() {
     shopify.modal.show('workspace-remove-tryon')
   }
   const refreshWorkspace = useCallback(() => revalidator.revalidate(), [revalidator])
+  const chooseVariants = useChooseVariants({ shopify, onDone: refreshWorkspace })
   const handlePublished = () => {
     shopify.toast.show('Try-on published')
     refreshWorkspace()
@@ -428,6 +430,7 @@ export default function Workspace() {
                 onChangeModel={openChangeModel}
                 onReviewFit={openReviewFit}
                 onRemove={openRemove}
+                onChooseVariants={chooseVariants}
                 renderFilters={(slot) => (
                   <WorkspaceFilters
                     slot={slot}

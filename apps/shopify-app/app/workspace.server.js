@@ -46,7 +46,10 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
   ])
 
   try {
-    await publishMappings(admin, rawMappings.map((mapping) => mapping.productId))
+    await publishMappings(admin, rawMappings.map((mapping) => ({
+      productId: mapping.productId,
+      variantIds: mapping.variantIds ?? [],
+    })))
   } catch (error) {
     console.error('try-on metafield sync failed', error)
   }

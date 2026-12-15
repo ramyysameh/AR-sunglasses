@@ -6,6 +6,8 @@ const PRODUCTS_QUERY = `#graphql
         title
         handle
         featuredImage { url altText }
+        hasOnlyDefaultVariant
+        variantsCount { count }
       }
     }
   }`
@@ -26,6 +28,9 @@ export async function fetchProductsByIds(admin, ids) {
       handle: node.handle ?? null,
       imageUrl: node.featuredImage?.url ?? null,
       imageAlt: node.featuredImage?.altText ?? null,
+      // For "2 of 4 variants" and whether Choose variants is worth offering.
+      hasOnlyDefaultVariant: node.hasOnlyDefaultVariant ?? null,
+      totalVariants: Number.isFinite(node.variantsCount?.count) ? node.variantsCount.count : null,
     })
   }
   return result

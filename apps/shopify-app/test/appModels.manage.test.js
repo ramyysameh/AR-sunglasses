@@ -79,7 +79,9 @@ describe('models delete', () => {
 
     expect(gql.calls).toHaveLength(1)
     expect(gql.calls[0].query).toMatch(/metafieldsDelete/)
-    expect(gql.calls[0].variables.metafields.map((m) => m.ownerId).sort()).toEqual(productIds.sort())
+    // Both try-on metafields (enabled + variants) of each product.
+    expect([...new Set(gql.calls[0].variables.metafields.map((m) => m.ownerId))].sort()).toEqual(productIds.sort())
+    expect(gql.calls[0].variables.metafields.map((m) => m.key).sort()).toEqual(['enabled', 'enabled', 'variants', 'variants'])
     expect(await prisma.productMapping.count({ where: { shop } })).toBe(0)
     expect(await prisma.modelAsset.findUnique({ where: { id: assetId } })).toBeNull()
   })

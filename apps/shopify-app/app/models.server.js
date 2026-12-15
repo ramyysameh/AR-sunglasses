@@ -67,7 +67,12 @@ export async function finalizeUpload(prisma, shop, storageRef, filename = null) 
 
 // Task 9: map a product to a calibrated model. Upsert on (shop, productId) so
 // re-mapping a product replaces its model instead of creating a duplicate.
-export async function mapProductToModel(prisma, shop, productId, modelAssetId, productHandle) {
+/**
+ * @param {string[]} [variantIds] the variants try-on is for ([] = all). Left
+ *   out, a re-map keeps whatever scope the product already had, so changing
+ *   the model never silently widens try-on to every variant.
+ */
+export async function mapProductToModel(prisma, shop, productId, modelAssetId, productHandle, variantIds) {
   // The asset must belong to this shop. Without this, a client-supplied
   // modelAssetId can create a cross-shop mapping -- and because the FK is
   // ON DELETE RESTRICT, that mapping makes the owning shop's redaction throw
@@ -81,8 +86,15 @@ export async function mapProductToModel(prisma, shop, productId, modelAssetId, p
     update: {
       modelAssetId,
       ...(productHandle ? { productHandle } : {}),
+      ...(Array.isArray(variantIds) ? { variantIds } : {}),
     },
-    create: { shop, productId, productHandle: productHandle || null, modelAssetId },
+    create: {
+      shop,
+      productId,
+      productHandle: productHandle || null,
+      modelAssetId,
+      variantIds: Array.isArray(variantIds) ? variantIds : [],
+    },
   })
 }
 

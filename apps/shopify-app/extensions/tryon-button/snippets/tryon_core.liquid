@@ -64,6 +64,29 @@
 {% assign tryon_enabled = product.metafields["$app:tryon"].enabled.value %}
 
 {% comment %}
+  Variant scope: the merchant can give try-on to some variants only (a model
+  made for one colour). The app writes their ids to $app:tryon.variants as a
+  JSON array of strings; empty or missing means every variant. The live
+  try-on button is rendered either way (the shopper can switch variant without
+  a page load) but starts hidden when the selected variant is not in the list,
+  and the script below shows/hides it as the selection changes. Photo try-on is
+  not tied to a 3D model, so it ignores the scope.
+{% endcomment %}
+{% assign variant_scope = '' %}
+{% assign tryon_variants = product.metafields["$app:tryon"].variants.value %}
+{% if tryon_enabled and tryon_variants and tryon_variants.size > 0 %}
+  {% assign variant_scope = tryon_variants | join: ',' %}
+{% endif %}
+{% assign current_variant_id = product.selected_or_first_available_variant.id | append: '' %}
+{% assign variant_off = false %}
+{% if variant_scope != '' and request.design_mode != true %}
+  {% assign scope_list = variant_scope | split: ',' %}
+  {% unless scope_list contains current_variant_id %}
+    {% assign variant_off = true %}
+  {% endunless %}
+{% endif %}
+
+{% comment %}
   Photo try-on (spec 2026-11-11): a second button where the shopper uploads a
   selfie and the app returns it with the glasses on. Built for specific stores,
   so it only renders for the myshopify domains listed here. This only hides the
@@ -85,9 +108,14 @@
 
 {% if tryon_enabled or photo_tryon %}
 <div
-  class="{{ root_classes | strip }}"
+  class="{{ root_classes | strip }}{% if variant_off %} ar-tryon--variant-off{% endif %}{% if photo_tryon %} ar-tryon--has-photo{% endif %}"
   style="--ar-tryon-color: {{ button_color }}; --ar-tryon-label: {{ text_color }};{% if text_size != 'inherit' %} --ar-tryon-size: {{ text_size }};{% endif %} --ar-tryon-weight: {{ text_weight }}; --ar-tryon-radius: {{ corner_radius }}px; --ar-tryon-height: {{ button_height }}px; --ar-tryon-space-above: {{ margin_top }}px; --ar-tryon-space-below: {{ margin_bottom }}px; --ar-tryon-align: {{ button_align }};"
   data-ar-tryon-placement="{{ placement }}"
+  {% if variant_scope != '' %}
+    data-ar-tryon-variants="{{ variant_scope | escape }}"
+    data-ar-tryon-variant="{{ current_variant_id }}"
+    data-ar-tryon-product-variants="{{ product.variants | map: 'id' | join: ',' }}"
+  {% endif %}
   {% if request.design_mode %}
     data-ar-tryon-design-mode="true"
   {% elsif tryon_enabled %}
@@ -170,7 +198,10 @@
     if (!window.__arTryonWired) {
       window.__arTryonWired = true
       const nativeCommands = 'command' in HTMLButtonElement.prototype
+      let laterVariantSync = () => {}
       document.addEventListener('click', (event) => {
+        // A click can be a variant swatch: re-check the variant scope (below).
+        laterVariantSync()
         if (nativeCommands) return
         const trigger = event.target instanceof Element
           ? event.target.closest('.ar-tryon__open, .ar-tryon__close')
@@ -188,6 +219,51 @@
         if (trigger.classList.contains('ar-tryon__close')) dialog.close()
         else if (!dialog.open) dialog.showModal()
       })
+
+      // Variant scope (see the Liquid above). Which variant is selected is read
+      // the way themes expose it: the product form's `id` field (Dawn, Horizon
+      // and most others keep it current), then ?variant= in the URL, then the
+      // variant the page was rendered with. Only ids of THIS product count, so
+      // a quick-add form for another product on the page can't flip it.
+      const currentVariantId = (root) => {
+        const own = (root.dataset.arTryonProductVariants || '').split(',').filter(Boolean)
+        const isOwn = (value) => value != null && own.includes(String(value))
+        const fields = document.querySelectorAll('form[action*="/cart/add"] [name="id"], [name="id"][form]')
+        for (const field of fields) {
+          if ((field.type === 'radio' || field.type === 'checkbox') && !field.checked) continue
+          if (isOwn(field.value)) return String(field.value)
+        }
+        const search = (window.location && window.location.search) || ''
+        const fromUrl = new URLSearchParams(search).get('variant')
+        if (isOwn(fromUrl)) return fromUrl
+        return root.dataset.arTryonVariant || ''
+      }
+      const syncVariantScope = () => {
+        try {
+          document.querySelectorAll('.ar-tryon[data-ar-tryon-variants]').forEach((root) => {
+            if (root.dataset.arTryonDesignMode) return
+            const scope = root.dataset.arTryonVariants.split(',').filter(Boolean)
+            if (scope.length === 0) return
+            const off = !scope.includes(currentVariantId(root))
+            if (root.classList.contains('ar-tryon--variant-off') !== off) {
+              root.classList.toggle('ar-tryon--variant-off', off)
+            }
+          })
+        } catch (e) { /* never let this break the product page */ }
+      }
+      window.__arTryonSyncVariants = syncVariantScope
+      // Instant on the usual signals; themes differ in which they send, and
+      // some update the form only after fetching new section HTML, so a light
+      // poll (started only on products that have a scope) covers the rest.
+      laterVariantSync = () => { syncVariantScope(); setTimeout(syncVariantScope, 60) }
+      const later = () => laterVariantSync()
+      ;['change', 'input'].forEach((type) => document.addEventListener(type, later, true))
+      if (typeof window.addEventListener === 'function') {
+        ;['variant:update', 'variant:change', 'variant:changed', 'variantChange', 'popstate', 'pageshow']
+          .forEach((type) => window.addEventListener(type, later, true))
+      }
+      ;['variant:update', 'variant:change', 'variant:changed', 'variantChange']
+        .forEach((type) => document.addEventListener(type, later, true))
 
       // Closing the dialog only hides it. The engine iframe stayed loaded, so
       // its camera stream kept running and the shopper's camera light stayed on
@@ -234,6 +310,13 @@
       return
     }
 
+    if (root.dataset.arTryonVariants && typeof window.__arTryonSyncVariants === 'function') {
+      window.__arTryonSyncVariants()
+      if (!window.__arTryonVariantTimer) {
+        window.__arTryonVariantTimer = setInterval(window.__arTryonSyncVariants, 400)
+      }
+    }
+
     // Report that the button is on the storefront. Without this the app can
     // only observe a shopper CLICKING try-on -- the engine iframe is lazy and
     // inside a closed <dialog> -- so a correctly installed block looked like
@@ -254,7 +337,15 @@
     if (installedUrl) {
       const report = () => {
         try {
-          if (typeof getComputedStyle === 'function' && getComputedStyle(root).display === 'none') return
+          if (typeof getComputedStyle === 'function') {
+            // A variant without try-on hides the button, but the button is
+            // still installed: judge the embed/block state without that class.
+            const variantOff = root.classList.contains('ar-tryon--variant-off')
+            if (variantOff) root.classList.remove('ar-tryon--variant-off')
+            const hidden = getComputedStyle(root).display === 'none'
+            if (variantOff) root.classList.add('ar-tryon--variant-off')
+            if (hidden) return
+          }
           fetch(installedUrl, { mode: 'no-cors', credentials: 'omit' }).catch(() => {})
         } catch (e) { /* never let bookkeeping break the product page */ }
       }
@@ -467,6 +558,19 @@
     color: #616161;
     font: inherit;
     margin: 0;
+  }
+  /* Variant scope: the selected variant has no try-on. Hide the live try-on
+     button; with no photo button left, hide the whole root (beats the embed's
+     reveal rule, hence !important). */
+  .ar-tryon.ar-tryon--variant-off .ar-tryon__open:not(.ar-tryon__open--photo) {
+    display: none !important;
+  }
+  .ar-tryon.ar-tryon--variant-off:not(.ar-tryon--has-photo) {
+    display: none !important;
+  }
+  .ar-tryon.ar-tryon--variant-off .ar-tryon__open--photo {
+    margin-top: 0;
+    margin-left: 0;
   }
   .ar-tryon.ar-tryon--floating {
     position: fixed;
