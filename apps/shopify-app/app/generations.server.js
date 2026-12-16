@@ -19,6 +19,9 @@ import { tagged } from './errors.server.js'
 export const LIMITS = {
   running: 10,
   perDay: 200,
+  // Calendar week, reset every Sunday 00:00 UTC (weekStart). Keeps a shop's
+  // OpenAI spend inside what the credit balance is topped up for each week.
+  perWeek: 600,
   retries: 3,
   timeoutMs: 15 * 60 * 1000,
   retentionDays: 30,
@@ -67,18 +70,21 @@ async function slotsInUse(prisma, shop) {
 /**
  * The start guard. AI models are capped at the plan's free allowance (there is
  * no paid overage), so a shop with none left can't start one it couldn't save.
- * Then the cost guard: at most LIMITS.perDay starts (plus automatic retries) in
- * 24 hours. Concurrency is no longer refused: over LIMITS.running, new rows
- * wait in the queue (startQueued). The photo presign runs this first, unlocked,
- * so a start that would be refused doesn't leave uploaded photos behind.
+ * Then the cost guards: at most LIMITS.perWeek starts (plus automatic retries)
+ * since Sunday 00:00 UTC, and at most LIMITS.perDay in 24 hours. Concurrency is
+ * no longer refused: over LIMITS.running, new rows wait in the queue
+ * (startQueued). The photo presign runs this first, unlocked, so a start that
+ * would be refused doesn't leave uploaded photos behind.
  * `planName` undefined skips the allowance check (internal callers only; every
  * request path passes the shop's plan).
  */
 export async function assertCanStartGeneration(prisma, shop, now = new Date(), planName = undefined) {
   if (planName !== undefined) await assertAllowanceLeft(prisma, shop, planName)
-  const used = await startsInLastDay(prisma, shop, now)
-  if (used >= LIMITS.perDay) {
-    throw tagged('DAILY_LIMIT', `shop started ${used} generations in 24h`)
+  const { remaining, code, used } = await startLimits(prisma, shop, now)
+  if (remaining <= 0) {
+    throw tagged(code, code === 'WEEKLY_LIMIT'
+      ? `shop started ${used.week} generations since ${weekStart(now).toISOString()}`
+      : `shop started ${used.day} generations in 24h`)
   }
 }
 
@@ -89,9 +95,15 @@ async function assertAllowanceLeft(prisma, shop, planName) {
   }
 }
 
-// Starts plus automatic retries in the last 24 hours: what the daily cap counts.
-async function startsInLastDay(prisma, shop, now) {
-  const since = new Date(now.getTime() - DAY_MS)
+/** The most recent Sunday 00:00 UTC at or before `now`: when the weekly cap resets. */
+export function weekStart(now) {
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  day.setUTCDate(day.getUTCDate() - day.getUTCDay())
+  return day
+}
+
+// Starts plus automatic retries since `since`: what the caps count.
+async function startsSince(prisma, shop, since) {
   const [started, autoRetries] = await Promise.all([
     prisma.modelGeneration.count({ where: { shop, createdAt: { gte: since } } }),
     prisma.modelGeneration.count({ where: { shop, createdAt: { gte: since }, autoRetried: true } }),
@@ -99,9 +111,27 @@ async function startsInLastDay(prisma, shop, now) {
   return started + autoRetries
 }
 
-/** How many more generations the shop may start today (never negative). */
-export async function remainingToday(prisma, shop, now = new Date()) {
-  return Math.max(0, LIMITS.perDay - await startsInLastDay(prisma, shop, now))
+// Both caps at once. `code` names the cap that runs out first (the weekly one
+// on a tie, since waiting a day won't help then).
+async function startLimits(prisma, shop, now) {
+  const [day, week] = await Promise.all([
+    startsSince(prisma, shop, new Date(now.getTime() - DAY_MS)),
+    startsSince(prisma, shop, weekStart(now)),
+  ])
+  const leftToday = Math.max(0, LIMITS.perDay - day)
+  const leftThisWeek = Math.max(0, LIMITS.perWeek - week)
+  return leftThisWeek <= leftToday
+    ? { remaining: leftThisWeek, code: 'WEEKLY_LIMIT', used: { day, week } }
+    : { remaining: leftToday, code: 'DAILY_LIMIT', used: { day, week } }
+}
+
+/**
+ * How many more generations the shop may start now (never negative), and which
+ * cap (DAILY_LIMIT or WEEKLY_LIMIT) stops the next one.
+ */
+export async function remainingStarts(prisma, shop, now = new Date()) {
+  const { remaining, code } = await startLimits(prisma, shop, now)
+  return { remaining, code }
 }
 
 /**

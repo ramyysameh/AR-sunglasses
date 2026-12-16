@@ -343,18 +343,79 @@ describe('assertCanStartGeneration', () => {
   })
 })
 
-describe('remainingToday', () => {
+describe('remainingStarts', () => {
   it('is the daily limit minus starts and automatic retries in the last 24h, never negative', async () => {
     const prisma = createFakePrisma()
     const L = generations.LIMITS.perDay
-    await expect(generations.remainingToday(prisma, SHOP, NOW)).resolves.toBe(L)
+    await expect(generations.remainingStarts(prisma, SHOP, NOW)).resolves.toEqual({ remaining: L, code: 'DAILY_LIMIT' })
     await seed(prisma, ['failed', 'failed', 'ready'], { createdAt: new Date(NOW.getTime() - 60_000) })
     await seed(prisma, ['ready'], { createdAt: new Date(NOW.getTime() - 60_000), autoRetried: true })
     await seed(prisma, ['ready'], { createdAt: new Date(NOW.getTime() - 25 * 3600_000) })
     await seed(prisma, ['ready'], { createdAt: NOW, shop: 'other.myshopify.com' })
-    await expect(generations.remainingToday(prisma, SHOP, NOW)).resolves.toBe(L - 4 - 1)
+    await expect(generations.remainingStarts(prisma, SHOP, NOW)).resolves.toMatchObject({ remaining: L - 4 - 1 })
     await seed(prisma, Array(L + 10).fill('failed'), { createdAt: NOW })
-    await expect(generations.remainingToday(prisma, SHOP, NOW)).resolves.toBe(0)
+    await expect(generations.remainingStarts(prisma, SHOP, NOW)).resolves.toMatchObject({ remaining: 0 })
+  })
+
+  it('is capped by what is left of the week, and says so', async () => {
+    const prisma = createFakePrisma()
+    const W = generations.LIMITS.perWeek
+    const start = generations.weekStart(NOW)
+    // Earlier this week but outside the last 24h: only the weekly cap sees them.
+    const earlier = new Date(Math.max(start.getTime(), NOW.getTime() - 2 * 24 * 3600_000))
+    await seed(prisma, Array(W - 3).fill('failed'), { createdAt: earlier })
+    await expect(generations.remainingStarts(prisma, SHOP, NOW)).resolves.toEqual({ remaining: 3, code: 'WEEKLY_LIMIT' })
+  })
+})
+
+describe('weekStart', () => {
+  it('is the most recent Sunday 00:00 UTC', () => {
+    // 2026-12-16 is a Wednesday.
+    expect(generations.weekStart(new Date('2026-12-16T15:30:00Z')).toISOString()).toBe('2026-12-13T00:00:00.000Z')
+    expect(generations.weekStart(new Date('2026-12-19T23:59:59Z')).toISOString()).toBe('2026-12-13T00:00:00.000Z')
+    expect(generations.weekStart(new Date('2026-12-20T00:00:00Z')).toISOString()).toBe('2026-12-20T00:00:00.000Z')
+    expect(generations.weekStart(new Date('2026-12-20T10:00:00Z')).toISOString()).toBe('2026-12-20T00:00:00.000Z')
+  })
+})
+
+describe('weekly limit', () => {
+  beforeEach(() => {
+    deps.start.mockResolvedValue({ providerJobId: 'resp_week' })
+  })
+
+  const input = () => ({ shop: SHOP, shopGid: SHOP_GID, photoRefs: PHOTOS, now: WEDNESDAY })
+  const WEDNESDAY = new Date('2026-12-16T12:00:00Z')
+  const MONDAY = new Date('2026-12-14T12:00:00Z')
+  const LAST_SATURDAY = new Date('2026-12-12T12:00:00Z')
+
+  it('refuses a start once the shop has started the weekly limit since Sunday', async () => {
+    const W = generations.LIMITS.perWeek
+    // (W-3) rows + 1 auto-retried row (counts twice) = W-1 < W: one more is allowed.
+    const under = createFakePrisma()
+    await seed(under, Array(W - 3).fill('failed'), { createdAt: MONDAY })
+    await seed(under, ['failed'], { createdAt: MONDAY, autoRetried: true })
+    await expect(generations.createGeneration(under, input())).resolves.toMatchObject({ status: 'running' })
+
+    // (W-2) rows + 1 auto-retried row (counts twice) = W: refused, and no row is created.
+    const over = createFakePrisma()
+    await seed(over, Array(W - 2).fill('failed'), { createdAt: MONDAY })
+    await seed(over, ['failed'], { createdAt: MONDAY, autoRetried: true })
+    await expect(generations.createGeneration(over, input())).rejects.toMatchObject({ code: 'WEEKLY_LIMIT' })
+    expect(await over.modelGeneration.count({ where: { shop: SHOP } })).toBe(W - 1)
+  })
+
+  it('does not count last week, or other shops', async () => {
+    const prisma = createFakePrisma()
+    const W = generations.LIMITS.perWeek
+    await seed(prisma, Array(W).fill('failed'), { createdAt: LAST_SATURDAY })
+    await seed(prisma, Array(W).fill('failed'), { createdAt: MONDAY, shop: 'other.myshopify.com' })
+    await expect(generations.createGeneration(prisma, input())).resolves.toMatchObject({ status: 'running' })
+  })
+
+  it('reports the weekly cap over the daily one when both are used up', async () => {
+    const prisma = createFakePrisma()
+    await seed(prisma, Array(generations.LIMITS.perWeek).fill('failed'), { createdAt: WEDNESDAY })
+    await expect(generations.assertCanStartGeneration(prisma, SHOP, WEDNESDAY)).rejects.toMatchObject({ code: 'WEEKLY_LIMIT' })
   })
 })
 

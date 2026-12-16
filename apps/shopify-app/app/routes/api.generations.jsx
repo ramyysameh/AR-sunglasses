@@ -5,7 +5,8 @@ import { presignPhotoUpload, deleteModelGlb } from '../storage.server'
 import {
   aiGenerationEnabled,
   assertCanStartGeneration,
-  remainingToday,
+  remainingStarts,
+  LIMITS,
   getAllowance,
   listGenerations,
   createGeneration,
@@ -33,10 +34,11 @@ const STATUS_BY_CODE = {
   ALLOWANCE_USED: 403,
   TOO_MANY_RUNNING: 429,
   DAILY_LIMIT: 429,
+  WEEKLY_LIMIT: 429,
 }
 
 // Thrown by createGeneration before it creates the row.
-const PRE_INSERT_CODES = new Set(['BAD_PHOTOS', 'TOO_MANY_RUNNING', 'DAILY_LIMIT', 'ALLOWANCE_USED'])
+const PRE_INSERT_CODES = new Set(['BAD_PHOTOS', 'TOO_MANY_RUNNING', 'DAILY_LIMIT', 'WEEKLY_LIMIT', 'ALLOWANCE_USED'])
 
 const MESSAGES = {
   BAD_PHOTOS: 'Choose 3 or 4 photos (front and sides work best).',
@@ -50,8 +52,11 @@ const MESSAGES = {
   GLB_MISSING: "This model's file is no longer available. Try generating it again.",
   ALLOWANCE_USED: "You've used all the AI models included in your plan. Upgrade your plan to create more.",
   TOO_MANY_RUNNING: 'Too many models are being generated. Wait for one to finish.',
-  DAILY_LIMIT: "You've reached today's limit of 200 AI generations. Try again tomorrow.",
+  DAILY_LIMIT: `You've reached today's limit of ${LIMITS.perDay} AI generations. Try again tomorrow.`,
+  WEEKLY_LIMIT: `You've reached this week's limit of ${LIMITS.perWeek} AI generations. It resets on Sunday.`,
 }
+
+const START_LIMIT_CODES = new Set(['DAILY_LIMIT', 'WEEKLY_LIMIT'])
 
 const SHOP_ID_QUERY = `#graphql
   query ShopId {
@@ -231,22 +236,23 @@ export const action = async ({ request }) => {
       const shopGid = await shopGidFor(admin)
       // Import every product's photos in parallel (the slow CDN + storage part),
       // then create the generations one after another in request order, so each
-      // row's queue/daily decision sees the previous one.
-      // Only as many products as the day still allows are imported at all, so
-      // an over-limit request doesn't copy photos it would only delete again.
-      const remaining = await remainingToday(prisma, shop)
+      // row's queue/limit decision sees the previous one.
+      // Only as many products as the daily and weekly caps still allow are
+      // imported at all, so an over-limit request doesn't copy photos it would
+      // only delete again.
+      const { remaining, code: capCode } = await remainingStarts(prisma, shop)
       const imports = await Promise.allSettled(
         items.map((item, i) => (i < remaining
           ? importProductPhotos({ admin, shop, productId: ids[i], imageIds: item?.imageIds })
           : Promise.resolve(null))),
       )
       const results = []
-      let dailyLimitHit = false
+      let limitHit = null
       for (let i = 0; i < items.length; i++) {
         const productId = ids[i]
         const settled = imports[i]
         if (i >= remaining) {
-          results.push({ productId, code: 'DAILY_LIMIT', error: MESSAGES.DAILY_LIMIT })
+          results.push({ productId, code: capCode, error: MESSAGES[capCode] })
           continue
         }
         if (settled.status === 'rejected') {
@@ -254,16 +260,16 @@ export const action = async ({ request }) => {
           continue
         }
         const imported = settled.value
-        if (dailyLimitHit) {
+        if (limitHit) {
           await deletePhotos(imported.photoRefs)
-          results.push({ productId, code: 'DAILY_LIMIT', error: MESSAGES.DAILY_LIMIT })
+          results.push({ productId, code: limitHit, error: MESSAGES[limitHit] })
           continue
         }
         try {
           const generation = await createFromImported({ shop, shopGid, planName, imported })
           results.push({ productId, generation: toClientGeneration(generation) })
         } catch (error) {
-          if (error?.code === 'DAILY_LIMIT') dailyLimitHit = true
+          if (START_LIMIT_CODES.has(error?.code)) limitHit = error.code
           results.push(failureResult(productId, error))
         }
       }

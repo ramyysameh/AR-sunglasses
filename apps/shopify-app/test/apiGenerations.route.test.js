@@ -52,7 +52,8 @@ vi.mock('../app/aiProductMapping.server.js', () => ({
 vi.mock('../app/generations.server.js', () => ({
   aiGenerationEnabled: () => h.enabled,
   assertCanStartGeneration: (...args) => h.gen.guard(...args),
-  remainingToday: (...args) => h.gen.remaining(...args),
+  remainingStarts: (...args) => h.gen.remaining(...args),
+  LIMITS: { perDay: 200, perWeek: 600 },
   getAllowance: async () => ({ allowance: 10, used: 1, unlimited: false, freeRemaining: 9 }),
   listGenerations: (...args) => h.gen.list(...args),
   createGeneration: (...args) => h.gen.create(...args),
@@ -77,7 +78,7 @@ const tagged = (code) => Object.assign(new Error(code), { code })
 beforeEach(() => {
   h.plan = 'Starter'
   h.enabled = true
-  h.gen = { list: vi.fn(), create: vi.fn(), save: vi.fn(), discard: vi.fn(), advance: vi.fn(), guard: vi.fn(), remaining: vi.fn(async () => 20) }
+  h.gen = { list: vi.fn(), create: vi.fn(), save: vi.fn(), discard: vi.fn(), advance: vi.fn(), guard: vi.fn(), remaining: vi.fn(async () => ({ remaining: 20, code: 'WEEKLY_LIMIT' })) }
   h.presign.mockReset()
   h.deleteGlb.mockReset()
   h.unwrap.mockReset()
@@ -135,7 +136,7 @@ describe('api.generations', () => {
   })
 
   it('refuses to presign (429) when the shop could not start a generation anyway', async () => {
-    for (const code of ['TOO_MANY_RUNNING', 'DAILY_LIMIT']) {
+    for (const code of ['TOO_MANY_RUNNING', 'DAILY_LIMIT', 'WEEKLY_LIMIT']) {
       h.gen.guard.mockRejectedValue(tagged(code))
       const files = [{ type: 'image/jpeg', size: 1 }, { type: 'image/png', size: 2 }, { type: 'image/webp', size: 3 }]
       const res = await api.action(post({ intent: 'presign-photos', files: JSON.stringify(files) }))
@@ -176,7 +177,7 @@ describe('api.generations', () => {
 
   it('maps known error codes to statuses and merchant copy', async () => {
     const cases = [
-      ['ALLOWANCE_USED', 403], ['TOO_MANY_RUNNING', 429], ['DAILY_LIMIT', 429],
+      ['ALLOWANCE_USED', 403], ['TOO_MANY_RUNNING', 429], ['DAILY_LIMIT', 429], ['WEEKLY_LIMIT', 429],
       ['RETRY_LIMIT', 409], ['NOT_READY', 409], ['NOT_FOUND', 404], ['GLB_MISSING', 409],
     ]
     for (const [code, status] of cases) {
@@ -355,7 +356,7 @@ describe('create-from-products', () => {
   })
 
   it('does not import more products than the day allows', async () => {
-    h.gen.remaining = vi.fn(async () => 2)
+    h.gen.remaining = vi.fn(async () => ({ remaining: 2, code: 'DAILY_LIMIT' }))
     const body = await (await api.action(post({ intent: 'create-from-products', items: items(['A', 'B', 'C', 'D']) }))).json()
     expect(h.products.import.mock.calls.map(([a]) => a.productId)).toEqual(['A', 'B'])
     expect(h.gen.create).toHaveBeenCalledTimes(2)
@@ -369,10 +370,34 @@ describe('create-from-products', () => {
   })
 
   it('imports nothing when no starts are left', async () => {
-    h.gen.remaining = vi.fn(async () => 0)
+    h.gen.remaining = vi.fn(async () => ({ remaining: 0, code: 'DAILY_LIMIT' }))
     const body = await (await api.action(post({ intent: 'create-from-products', items: items(['A', 'B']) }))).json()
     expect(h.products.import).not.toHaveBeenCalled()
     expect(body.results.map((r) => r.code)).toEqual(['DAILY_LIMIT', 'DAILY_LIMIT'])
+  })
+
+  it('reports the weekly cap, with its reset day, when the week is what runs out', async () => {
+    h.gen.remaining = vi.fn(async () => ({ remaining: 1, code: 'WEEKLY_LIMIT' }))
+    const body = await (await api.action(post({ intent: 'create-from-products', items: items(['A', 'B']) }))).json()
+    expect(h.products.import.mock.calls.map(([a]) => a.productId)).toEqual(['A'])
+    expect(body.results[1]).toEqual({
+      productId: 'B',
+      code: 'WEEKLY_LIMIT',
+      error: "You've reached this week's limit of 600 AI generations. It resets on Sunday.",
+    })
+  })
+
+  it('stops creating after the weekly limit and deletes the remaining imported photos', async () => {
+    let calls = 0
+    h.gen.create = vi.fn(async (_prisma, input) => {
+      calls += 1
+      if (calls === 2) throw tagged('WEEKLY_LIMIT')
+      return { id: `gen-${input.productId}`, status: 'running' }
+    })
+    const body = await (await api.action(post({ intent: 'create-from-products', items: items(['A', 'B', 'C']) }))).json()
+    expect(h.gen.create).toHaveBeenCalledTimes(2)
+    expect(body.results.map((r) => r.code)).toEqual([undefined, 'WEEKLY_LIMIT', 'WEEKLY_LIMIT'])
+    expect(h.deleteGlb.mock.calls.map(([ref]) => ref)).toEqual(['p/B/1.jpg', 'p/B/2.jpg', 'p/B/3.jpg', 'p/C/1.jpg', 'p/C/2.jpg', 'p/C/3.jpg'])
   })
 
   it('refuses malformed or non-array items with BAD_PRODUCTS', async () => {
