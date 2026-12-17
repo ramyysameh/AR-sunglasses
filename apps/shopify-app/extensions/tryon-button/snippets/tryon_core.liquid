@@ -121,6 +121,9 @@
   {% elsif tryon_enabled %}
     data-ar-tryon-installed-url="{{ app_origin }}/api/tryon-installed?shop={{ shop.permanent_domain | url_encode }}&productId={{ product_gid | url_encode }}"
   {% endif %}
+  {% unless request.design_mode %}
+    data-ar-tryon-available-url="{{ app_origin }}/api/tryon-available?shop={{ shop.permanent_domain | url_encode }}"
+  {% endunless %}
   {{ attributes }}
 >
   {% if request.design_mode and placement == 'block' %}
@@ -315,6 +318,23 @@
       if (!window.__arTryonVariantTimer) {
         window.__arTryonVariantTimer = setInterval(window.__arTryonSyncVariants, 400)
       }
+    }
+
+    // A shop with no plan, or past its grace period, must not show try-on: the
+    // live button would open the camera with the app's default frame instead
+    // of this product, and the photo button would fail on every upload. The
+    // markup is rendered by Shopify, which knows nothing of the subscription,
+    // so ask the app and take the buttons away on a clear "no". Anything else
+    // -- an error, a timeout, an old app -- keeps them: a paying merchant must
+    // never lose try-on to a network blip. Never in the theme editor (no URL).
+    const availableUrl = root.dataset.arTryonAvailableUrl
+    if (availableUrl) {
+      try {
+        fetch(availableUrl, { credentials: 'omit' })
+          .then((res) => (res && res.ok ? res.json() : null))
+          .then((body) => { if (body && body.available === false) root.remove() })
+          .catch(() => {})
+      } catch (e) { /* never let this break the product page */ }
     }
 
     // Report that the button is on the storefront. Without this the app can
