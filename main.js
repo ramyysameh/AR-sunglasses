@@ -24,6 +24,19 @@ let tryOnEngine = null
 const REMOTE_SKU_KEY = '__remote__'
 
 /**
+ * Thrown when the app answers 402 for this shop. It rejects the SKU key the
+ * provider awaits, which ends the session and releases the camera; main()
+ * then shows this message, with no retry (retrying cannot change the answer).
+ */
+class StoreUnavailableError extends Error {
+  constructor() {
+    super('Try-on isn’t available for this store right now.')
+    this.name = 'StoreUnavailableError'
+    this.recoverable = false
+  }
+}
+
+/**
  * Fetches this shop+product's fit metadata and model URL from the Shopify app
  * backend and adapts it into the engine's model-config shape. Returns the SKU
  * key to load, or null if the remote config is unavailable/params are absent —
@@ -38,6 +51,12 @@ async function resolveRemoteSkuKey() {
   try {
     const srcParam = src ? `&src=${encodeURIComponent(src)}` : ''
     const response = await fetch(`/api/tryon-config?shop=${encodeURIComponent(shop)}&productId=${encodeURIComponent(productId)}${srcParam}`)
+    if (response.status === 402) {
+      // The store has no plan (or is past its grace period). Falling back to
+      // the default frame here put this app's own glasses on the shopper's face
+      // on someone else's product page; say try-on is unavailable instead.
+      throw new StoreUnavailableError()
+    }
     if (!response.ok) {
       throw new Error(`tryon-config request failed with status ${response.status}`)
     }
@@ -59,6 +78,7 @@ async function resolveRemoteSkuKey() {
     const engineModelConfig = toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier })
     return registerRuntimeGlassesConfig(REMOTE_SKU_KEY, engineModelConfig)
   } catch (error) {
+    if (error instanceof StoreUnavailableError) throw error
     console.warn('Falling back to default frame — could not load remote try-on config:', error)
     return null
   }
