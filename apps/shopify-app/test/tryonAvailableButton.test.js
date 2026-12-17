@@ -55,6 +55,8 @@ describe('try-on buttons on an unpaid store', () => {
     const requests = await run(root, json(200, { available: false }))
     expect(requests.map((r) => r.url)).toContain(AVAILABLE_URL)
     expect(root.removed).toBe(true)
+    // So the app embed's re-placement observer does not put it back.
+    expect(root.dataset.arTryonWithdrawn).toBe('true')
   })
 
   it('keeps them for a paying store', async () => {

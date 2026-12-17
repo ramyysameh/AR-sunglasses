@@ -167,6 +167,25 @@ describe('embed re-placement after the theme re-renders', () => {
     expect(second.calls).toEqual([['submit', 'afterend', root]])
   })
 
+  // tryon_core removes the root on a store with no plan. Re-inserting it put
+  // the button straight back on LEXI's product pages after the first deploy.
+  it('leaves a root that tryon_core withdrew for an unpaid store', () => {
+    const { FakeObserver, created } = makeObserver()
+    const root = makeRoot()
+    const first = makeSubmit('block')
+    const state = { root, submit: first }
+    run(state, { MutationObserver: FakeObserver, requestAnimationFrame: (f) => f() })
+
+    root.dataset.arTryonWithdrawn = 'true'
+    root.isConnected = false
+    const second = makeSubmit('block')
+    state.submit = second
+    created[0].cb()
+
+    expect(second.calls).toEqual([])
+    expect(state.appended).toBeUndefined()
+  })
+
   it('does nothing while the root is still connected', () => {
     const { FakeObserver, created } = makeObserver()
     const root = makeRoot()

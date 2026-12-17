@@ -107,12 +107,15 @@
       // Themes re-render the product form (variant change) or replace <main>
       // wholesale, which destroys the moved root. Put it back when that happens.
       let pending = false
+      // A root tryon_core withdrew (the store has no plan) left on purpose:
+      // putting it back would show try-on the app has just taken away.
+      const withdrawn = () => Boolean(root.dataset && root.dataset.arTryonWithdrawn)
       const recheck = () => {
         pending = false
-        if (!root.isConnected) place()
+        if (!root.isConnected && !withdrawn()) place()
       }
       new MutationObserver(() => {
-        if (pending || root.isConnected) return
+        if (pending || root.isConnected || withdrawn()) return
         pending = true
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(recheck)
         else recheck()

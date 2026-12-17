@@ -332,7 +332,13 @@
       try {
         fetch(availableUrl, { credentials: 'omit' })
           .then((res) => (res && res.ok ? res.json() : null))
-          .then((body) => { if (body && body.available === false) root.remove() })
+          .then((body) => {
+            if (!body || body.available !== false) return
+            // Marked first: the app embed re-inserts its root whenever a theme
+            // re-render detaches it, and must not bring this one back.
+            root.dataset.arTryonWithdrawn = 'true'
+            root.remove()
+          })
           .catch(() => {})
       } catch (e) { /* never let this break the product page */ }
     }
