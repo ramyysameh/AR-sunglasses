@@ -1,12 +1,16 @@
 // Managed Pricing: plan NAMES + product limits are the only billing facts in
 // code. Prices and the 7-day trial live in the Partner Dashboard. The names
 // here MUST match the dashboard plan names exactly, or planLimit() fails closed.
-export const PLAN_LIMITS = { Starter: 10, Growth: 40, Pro: Infinity }
+// Preview is never a Shopify plan name; it is what "no subscription" means in
+// the admin (1 product, 1 AI model to try the app). It never makes a shop
+// servable: the storefront reads ShopSubscription, not this.
+export const PREVIEW_PLAN = 'Preview'
+export const PLAN_LIMITS = { Starter: 10, Growth: 40, Pro: Infinity, [PREVIEW_PLAN]: 1 }
 
 // Lifetime AI-generated models per plan (spec 2026-09-30). Separate from
 // PLAN_LIMITS, which caps products with try-on. A hard cap: there is no paid
 // overage. Same fail-closed rule as planLimit: unknown name -> 0.
-export const AI_MODEL_ALLOWANCE = { Starter: 10, Growth: 40, Pro: Infinity }
+export const AI_MODEL_ALLOWANCE = { Starter: 10, Growth: 40, Pro: Infinity, [PREVIEW_PLAN]: 1 }
 
 export function aiModelAllowance(name) {
   const plan = canonicalPlanName(name)
@@ -225,6 +229,18 @@ export async function getActivePlanName(admin, shop = null) {
   const subs = body?.data?.currentAppInstallation?.activeSubscriptions ?? []
   const active = subs.find((s) => s.status === 'ACTIVE')
   return active ? canonicalPlanName(active.name, planHandleOf(active)) : null
+}
+
+/**
+ * The admin's view of a shop's plan: the active plan, or PREVIEW_PLAN when
+ * there is no subscription. `paid` is true only for a real active plan.
+ * @param {{graphql: (q: string) => Promise<Response>}} admin
+ * @param {string|null} [shop] myshopify domain, for the owner-comp short-circuit
+ * @returns {Promise<{planName: string, paid: boolean}>}
+ */
+export async function getAdminPlan(admin, shop = null) {
+  const activePlan = await getActivePlanName(admin, shop)
+  return { planName: activePlan ?? PREVIEW_PLAN, paid: Boolean(activePlan) }
 }
 
 /**

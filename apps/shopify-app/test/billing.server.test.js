@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   PLAN_LIMITS,
+  PREVIEW_PLAN,
+  getAdminPlan,
   GRACE_PERIOD_DAYS,
   planLimit,
   canonicalPlanName,
@@ -71,7 +73,7 @@ describe('planLimit', () => {
   })
 
   it('exposes the tier table and grace window as constants', () => {
-    expect(PLAN_LIMITS).toEqual({ Starter: 10, Growth: 40, Pro: Infinity })
+    expect(PLAN_LIMITS).toEqual({ Starter: 10, Growth: 40, Pro: Infinity, Preview: 1 })
     expect(GRACE_PERIOD_DAYS).toBe(7)
   })
 })
@@ -223,5 +225,22 @@ describe('plan switch webhooks (new plan ACTIVE + old plan CANCELLED, any order)
     expect(isReplacedPlanLapse({ planName: 'Pro', status: 'ACTIVE' }, 'Pro')).toBe(false)
     expect(isReplacedPlanLapse({ planName: 'Pro', status: 'CANCELLED' }, 'Starter')).toBe(false)
     expect(isReplacedPlanLapse(null, 'Starter')).toBe(false)
+  })
+})
+
+describe('Preview tier', () => {
+  it('Preview tier allows one product and one AI model', () => {
+    expect(planLimit(PREVIEW_PLAN)).toBe(1)
+    expect(aiModelAllowance(PREVIEW_PLAN)).toBe(1)
+  })
+  it('getAdminPlan maps no subscription to Preview, unpaid', async () => {
+    expect(await getAdminPlan(fakeAdmin([]), 'nosub.myshopify.com')).toEqual({ planName: 'Preview', paid: false })
+  })
+  it('getAdminPlan keeps an active plan, paid', async () => {
+    const admin = fakeAdmin([{ name: 'Growth', status: 'ACTIVE', lineItems: [] }])
+    expect(await getAdminPlan(admin, 'paid.myshopify.com')).toEqual({ planName: 'Growth', paid: true })
+  })
+  it('unknown plan names still fail closed', () => {
+    expect(planLimit('Mystery')).toBe(0)
   })
 })
