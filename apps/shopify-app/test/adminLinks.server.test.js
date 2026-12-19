@@ -40,6 +40,11 @@ describe('previewUrl', () => {
     expect(new URL(previewUrl(base)).searchParams.get('src')).toBe('preview')
   })
 
+  it('adds pt when a token is given', () => {
+    expect(new URL(previewUrl({ ...base, token: 'abc.def' })).searchParams.get('pt')).toBe('abc.def')
+    expect(new URL(previewUrl(base)).searchParams.has('pt')).toBe(false)
+  })
+
 })
 
 describe('embedActivationUrl', () => {

@@ -2,6 +2,7 @@ import QRCode from 'qrcode'
 import prisma from './db.server.js'
 import { themeEditorUrl, embedActivationUrl, previewUrl } from './adminLinks.server.js'
 import { getAdminPlan, pricingUrlFor } from './billing.server.js'
+import { signPreviewToken } from './previewToken.server.js'
 import { listMappings } from './models.server.js'
 import { planUsage } from './planUsage.server.js'
 import { fetchProductsByIds } from './products.server.js'
@@ -61,7 +62,12 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
     }
 
     try {
-      const url = previewUrl({ engineUrl, shop, productId: mapping.productId })
+      const url = previewUrl({
+        engineUrl,
+        shop,
+        productId: mapping.productId,
+        token: signPreviewToken({ shop, productId: mapping.productId }),
+      })
       return {
         ...base,
         previewUrl: url,

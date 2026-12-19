@@ -49,13 +49,14 @@ export function embedActivationUrl(shop) {
 /**
  * The try-on engine, pointed at one product. src=preview marks this as merchant
  * traffic so api.tryon-config excludes it from the proof-of-life signal.
- * @param {{ engineUrl: string, shop: string, productId: string, gscale?: number }} input
+ * @param {{ engineUrl: string, shop: string, productId: string, gscale?: number, token?: string }} input
  */
-export function previewUrl({ engineUrl, shop, productId, gscale }) {
+export function previewUrl({ engineUrl, shop, productId, gscale, token }) {
   const url = new URL(engineUrl)
   url.searchParams.set('shop', shop)
   url.searchParams.set('productId', productId)
   url.searchParams.set('src', 'preview')
   if (gscale != null) url.searchParams.set('gscale', String(gscale))
+  if (token) url.searchParams.set('pt', token)
   return url.toString()
 }

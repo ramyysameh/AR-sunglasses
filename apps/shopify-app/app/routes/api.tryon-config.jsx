@@ -1,5 +1,6 @@
 import db from '../db.server'
 import { getTryonConfig, recordTryonSeen } from '../tryonConfig.server'
+import { verifyPreviewToken } from '../previewToken.server'
 import { getShopSubscription, isServable, hasFreeAccess } from '../billing.server'
 
 // Public endpoint: the hosted engine (inside the theme iframe) fetches this to
@@ -45,6 +46,10 @@ export const loader = async ({ request }) => {
   // this edge-cached path never calls Shopify. Grace is evaluated at read time.
   // Owner-comped shops serve without a subscription row; everyone else needs an
   // active (or in-grace) subscription.
+  // A valid signed preview token (shop + productId + expiry) stands in for a
+  // subscription so an unpaid merchant can preview their own mapped product.
+  // Only evaluated when the shop is not otherwise servable.
+  let tokenServed = false
   if (!hasFreeAccess(shop)) {
     let sub
     try {
@@ -55,7 +60,12 @@ export const loader = async ({ request }) => {
       return unavailable('subscription lookup failed', e)
     }
     if (!isServable(sub, new Date())) {
-      return new Response('subscription required', { status: 402 })
+      const pt = url.searchParams.get('pt')
+      if (pt && verifyPreviewToken(pt, { shop, productId })) {
+        tokenServed = true
+      } else {
+        return new Response('subscription required', { status: 402 })
+      }
     }
   }
   let cfg
@@ -69,6 +79,11 @@ export const loader = async ({ request }) => {
   // mapped, and the subscription is servable. Merchant previews carry
   // src=preview and are excluded -- otherwise previewing your own product would
   // report a theme block that was never installed.
+  if (tokenServed) {
+    // Merchant-only response for a shop without a plan: never edge/CDN cached,
+    // and not proof of a live storefront block.
+    return Response.json(cfg, { headers: { 'Cache-Control': 'private, no-store' } })
+  }
   if (url.searchParams.get('src') !== 'preview') {
     try {
       await recordTryonSeen(db, shop, productId)

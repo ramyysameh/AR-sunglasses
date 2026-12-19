@@ -18,6 +18,7 @@ const productId = params.get('productId') || undefined
 const modelUrl = params.get('model') || undefined
 const fitFile = params.get('fit') || undefined
 const src = params.get('src') || undefined
+const previewToken = params.get('pt') || undefined
 
 let tryOnEngine = null
 
@@ -50,7 +51,8 @@ async function resolveRemoteSkuKey() {
 
   try {
     const srcParam = src ? `&src=${encodeURIComponent(src)}` : ''
-    const response = await fetch(`/api/tryon-config?shop=${encodeURIComponent(shop)}&productId=${encodeURIComponent(productId)}${srcParam}`)
+    const ptParam = previewToken ? `&pt=${encodeURIComponent(previewToken)}` : ''
+    const response = await fetch(`/api/tryon-config?shop=${encodeURIComponent(shop)}&productId=${encodeURIComponent(productId)}${srcParam}${ptParam}`)
     if (response.status === 402) {
       // The store has no plan (or is past its grace period). Falling back to
       // the default frame here put this app's own glasses on the shopper's face
