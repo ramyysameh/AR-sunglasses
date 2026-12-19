@@ -110,6 +110,11 @@ describe('PlanUsage on the Preview tier', () => {
   const preview = (overrides = {}) => limited({ planName: 'Preview', used: 0, limit: 1, ...overrides })
   const renderPreview = (usage, aiModels = null, freeModelUsed = false) => renderToStaticMarkup(React.createElement(PlanUsage, { usage, aiModels, freeModelUsed }))
 
+  it('has a plain-link fallback to the plans page next to the button', () => {
+    const html = renderPreview(preview())
+    expect(html).toMatch(/<a [^>]*href="[^"]*pricing_plans"[^>]*target="_top"[^>]*>Open plans<\/a>/)
+  })
+
   it('shows "Free preview" and a Choose a plan action instead of a plan meter', () => {
     const html = renderPreview(preview(), { allowance: 1, used: 0, unlimited: false, freeRemaining: 1 })
     expect(html).toContain('Free preview')

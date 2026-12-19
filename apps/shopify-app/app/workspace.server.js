@@ -1,5 +1,6 @@
 import QRCode from 'qrcode'
 import prisma from './db.server.js'
+import { freeModelUsedFor } from './generations.server.js'
 import { themeEditorUrl, embedActivationUrl, previewUrl } from './adminLinks.server.js'
 import { getAdminPlan, pricingUrlFor } from './billing.server.js'
 import { signPreviewToken } from './previewToken.server.js'
@@ -20,13 +21,13 @@ import {
 // re-exported so existing server imports keep working.
 export { normalizeWorkspaceStatus, setupSteps, sortWorkspaceMappings, workspaceCounts, workspaceGuide }
 
-// The server refuses a new free model once the claim is consumed (a run reached
-// OpenAI), which is not the same as "an AI model was saved". Best-effort: a
-// failed read must not take the Workspace down, so it reads as "not used".
+// The server refuses a new free model once the claim is consumed or the shop
+// has any real generation (a shop that lapsed from a paid plan wrote no claim),
+// which is not the same as "an AI model was saved". Best-effort: a failed read
+// must not take the Workspace down, so it reads as "not used".
 async function isFreeModelConsumed(shop) {
   try {
-    const claim = await prisma.freeModelClaim.findUnique({ where: { shop } })
-    return claim?.consumedAt != null
+    return await freeModelUsedFor(prisma, shop)
   } catch (error) {
     console.error('free model claim read failed', error)
     return false

@@ -112,11 +112,26 @@ async function assertFreeModelLeft(prisma, shop, photoSetId) {
     return
   }
   if (claim?.consumedAt) throw freeModelUsed(`free model consumed at ${claim.consumedAt.toISOString()}`)
-  // Filtered here, not with NOT in the query: the fake Prisma has no NOT.
+  if (await hasCountingGenerations(prisma, shop)) throw freeModelUsed('shop already has AI generations')
+}
+
+// Any generation other than a start_failed one counts as the free model.
+// Filtered here, not with NOT in the query: the fake Prisma has no NOT.
+async function hasCountingGenerations(prisma, shop) {
   const rows = await prisma.modelGeneration.findMany({ where: { shop }, select: { status: true, error: true } })
-  if (rows.some((r) => !(r.status === 'failed' && r.error === 'start_failed'))) {
-    throw freeModelUsed('shop already has AI generations')
-  }
+  return rows.some((r) => !(r.status === 'failed' && r.error === 'start_failed'))
+}
+
+/**
+ * Whether a new AI set would be refused as FREE_MODEL_USED right now: the claim
+ * is consumed, or the shop has any generation that is not a start_failed one
+ * (a shop that lapsed from a paid plan never wrote a claim but has rows).
+ * The same rule assertFreeModelLeft applies to a new set.
+ */
+export async function freeModelUsedFor(prisma, shop) {
+  const claim = await prisma.freeModelClaim.findUnique({ where: { shop } })
+  if (claim?.consumedAt) return true
+  return hasCountingGenerations(prisma, shop)
 }
 
 async function assertAllowanceLeft(prisma, shop, planName) {

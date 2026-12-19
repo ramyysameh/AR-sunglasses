@@ -5,7 +5,7 @@ import { useAppBridge } from '@shopify/app-bridge-react'
 import { boundary } from '@shopify/shopify-app-react-router/server'
 import { authenticate } from '../shopify.server'
 import prisma from '../db.server'
-import { getAdminPlan } from '../billing.server'
+import { getAdminPlan, PREVIEW_PLAN } from '../billing.server'
 import { deleteModelGlb } from '../storage.server'
 import { markFitReviewed } from '../models.server'
 import { themeEditorUrl } from '../adminLinks.server'
@@ -74,6 +74,7 @@ export const loader = async ({ request }) => {
     aiEnabled: aiGenerationEnabled(session.shop),
     atLimit: usage.atLimit,
     pricingUrl: usage.pricingUrl,
+    isPreview: planName === PREVIEW_PLAN,
     assets: assets.map(({ _count, ...a }) => ({
       ...a,
       mappingCount: _count.mappings,
@@ -404,7 +405,7 @@ function ReviewFitModal({ asset, themeUrl, session, onDismiss }) {
 }
 
 export default function Models() {
-  const { assets, themeUrl, atLimit = false, pricingUrl = null, aiEnabled = false } = useLoaderData()
+  const { assets, themeUrl, atLimit = false, pricingUrl = null, isPreview = false, aiEnabled = false } = useLoaderData()
   const shopify = useAppBridge()
   const [renameModal, dispatchRenameModal] = useReducer(modalSessionReducer, {
     modelId: null,
@@ -437,8 +438,8 @@ export default function Models() {
           ?add=1 deep link opens that flow, whose first step offers an upload,
           so this page always has a way forward. */}
       {atLimit ? (
-        <TopLevelAdminAction slot="primary-action" href={pricingUrl} accessibilityLabel="Upgrade plan to add try-on to more products">
-          Upgrade plan
+        <TopLevelAdminAction slot="primary-action" href={pricingUrl} accessibilityLabel={isPreview ? 'Choose a plan to add try-on to more products' : 'Upgrade plan to add try-on to more products'}>
+          {isPreview ? 'Choose a plan' : 'Upgrade plan'}
         </TopLevelAdminAction>
       ) : (
         <s-button slot="primary-action" href={ADD_TRY_ON_HREF}>

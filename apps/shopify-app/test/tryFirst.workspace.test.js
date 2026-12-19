@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifyPreviewToken } from '../app/previewToken.server.js'
 
 // DB-free: the Workspace loader for an unpaid shop (Preview tier).
-const h = vi.hoisted(() => ({ subs: [], mappings: [], assets: [], claim: null, claimReads: 0 }))
+const h = vi.hoisted(() => ({ subs: [], mappings: [], assets: [], claim: null, claimReads: 0, rows: [], rowReads: 0 }))
 
 vi.mock('../app/db.server.js', () => ({
   default: {
     modelAsset: { findMany: async () => h.assets },
+    modelGeneration: { findMany: async () => { h.rowReads += 1; return h.rows } },
     freeModelClaim: { findUnique: async () => { h.claimReads += 1; return h.claim } },
   },
 }))
@@ -28,6 +30,8 @@ beforeEach(() => {
   h.assets = []
   h.claim = null
   h.claimReads = 0
+  h.rows = []
+  h.rowReads = 0
 })
 
 describe('loadWorkspace on the Preview tier', () => {
@@ -73,5 +77,43 @@ describe('loadWorkspace on the Preview tier', () => {
     const result = await loadWorkspace({ admin, shop, engineUrl: 'https://engine.test/tryon/index.html' })
     expect(result.freeModelUsed).toBe(false)
     expect(h.claimReads).toBe(0)
+  })
+
+  it('a lapsed shop with a saved generation and no claim reads as used', async () => {
+    h.rows = [{ status: 'saved', error: null }]
+    const result = await loadWorkspace({ admin, shop, engineUrl: 'https://engine.test/tryon/index.html' })
+    expect(result.freeModelUsed).toBe(true)
+  })
+
+  it('a lapsed shop with only start_failed rows reads as not used', async () => {
+    h.rows = [{ status: 'failed', error: 'start_failed' }]
+    const result = await loadWorkspace({ admin, shop, engineUrl: 'https://engine.test/tryon/index.html' })
+    expect(result.freeModelUsed).toBe(false)
+  })
+
+  it('paid shops do not query generations', async () => {
+    h.subs = [{ name: 'Pro', status: 'ACTIVE' }]
+    h.rows = [{ status: 'saved', error: null }]
+    const result = await loadWorkspace({ admin, shop, engineUrl: 'https://engine.test/tryon/index.html' })
+    expect(result.freeModelUsed).toBe(false)
+    expect(h.rowReads).toBe(0)
+  })
+
+  it('a mapping previewUrl carries a pt token that verifies for its shop and product', async () => {
+    const prev = process.env.SHOPIFY_API_SECRET
+    process.env.SHOPIFY_API_SECRET = 'test-secret'
+    try {
+      const productId = 'gid://shopify/Product/9'
+      h.assets = [{ id: 'a1', shop, status: 'pass' }]
+      h.mappings = [{ id: 'm1', shop, productId, productHandle: 'x', modelAssetId: 'a1', modelAsset: h.assets[0], variantIds: [] }]
+      const result = await loadWorkspace({ admin, shop, engineUrl: 'https://engine.test/tryon/index.html' })
+      const pt = new URL(result.mappings[0].previewUrl).searchParams.get('pt')
+      expect(pt).toBeTruthy()
+      expect(verifyPreviewToken(pt, { shop, productId })).toBe(true)
+      expect(verifyPreviewToken(pt, { shop, productId: 'gid://shopify/Product/10' })).toBe(false)
+    } finally {
+      if (prev === undefined) delete process.env.SHOPIFY_API_SECRET
+      else process.env.SHOPIFY_API_SECRET = prev
+    }
   })
 })

@@ -2,7 +2,7 @@ import prisma from './db.server'
 import { mapProductToModel, markFitReviewed } from './models.server'
 import { publishMapping, unpublishMapping } from './tryonMetafield.server'
 import { deleteMappingWithRecovery } from './productMappingRecovery.server'
-import { getAdminPlan, planLimit } from './billing.server'
+import { getAdminPlan, planLimit, PREVIEW_PLAN } from './billing.server'
 import { resolveVariantScope } from './productVariants.server'
 import { parseVariantIdsField } from './variantScope'
 
@@ -43,7 +43,11 @@ export async function handleProductAction({ request, admin, shop }) {
       const limit = planLimit(planName)
       const count = await prisma.productMapping.count({ where: { shop } })
       if (count >= limit) {
-        return { error: "You've reached your plan's product limit. Upgrade to add try-on to more products." }
+        return {
+          error: planName === PREVIEW_PLAN
+            ? "You've reached your plan's product limit. Choose a plan to add try-on to more products."
+            : "You've reached your plan's product limit. Upgrade to add try-on to more products.",
+        }
       }
     }
     // Throws when the asset is not this shop's -- a stale model id from a page

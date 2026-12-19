@@ -69,4 +69,11 @@ describe('handleProductAction on the Preview tier', () => {
     expect(await run('gid://shopify/Product/1')).toEqual({ mapped: true })
     expect(h.map).toHaveBeenCalledTimes(2)
   })
+
+  it('the Preview limit message says Choose a plan, not Upgrade', async () => {
+    await run('gid://shopify/Product/1')
+    const res = await run('gid://shopify/Product/2')
+    expect(res.error).toMatch(/choose a plan/i)
+    expect(res.error).not.toMatch(/upgrade/i)
+  })
 })

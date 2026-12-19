@@ -359,6 +359,27 @@ describe('the one free model (Preview plan)', () => {
     expect(deps.start).not.toHaveBeenCalled()
   })
 
+  it('refuses a new set via the in-flight rows while the claim is still unconsumed', async () => {
+    const prisma = createFakePrisma()
+    prisma.freeModelClaim.rows.push({ shop: SHOP, photoSetId: 'set-A', claimedAt: NOW, consumedAt: null })
+    await seed(prisma, ['queued'], { photoSetId: 'set-A' })
+    await expect(generations.assertCanStartGeneration(prisma, SHOP, NOW, 'Preview'))
+      .rejects.toMatchObject({ code: 'FREE_MODEL_USED', message: expect.stringMatching(/already has AI generations/) })
+  })
+
+  it('freeModelUsedFor: true for a saved row with no claim, false for only start_failed, true for a consumed claim', async () => {
+    const lapsed = createFakePrisma()
+    await seed(lapsed, ['saved'])
+    expect(await generations.freeModelUsedFor(lapsed, SHOP)).toBe(true)
+    const failedOnly = createFakePrisma()
+    await seed(failedOnly, ['failed'], { error: 'start_failed' })
+    expect(await generations.freeModelUsedFor(failedOnly, SHOP)).toBe(false)
+    const claimed = createFakePrisma()
+    claimed.freeModelClaim.rows.push({ shop: SHOP, photoSetId: 's', claimedAt: NOW, consumedAt: NOW })
+    expect(await generations.freeModelUsedFor(claimed, SHOP)).toBe(true)
+    expect(await generations.freeModelUsedFor(createFakePrisma(), SHOP)).toBe(false)
+  })
+
   it('consumed claim refuses a new set even after generations are purged', async () => {
     const prisma = createFakePrisma()
     prisma.freeModelClaim.rows.push({ shop: SHOP, photoSetId: 'old-set', claimedAt: NOW, consumedAt: new Date() })

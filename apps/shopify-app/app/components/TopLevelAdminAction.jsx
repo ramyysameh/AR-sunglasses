@@ -3,8 +3,8 @@
 // Every destination in Shopify admin (theme editor, Managed Pricing) is not
 // embeddable inside this app's iframe. An <s-button href target="_top"> is
 // not reliable for that break-out -- App Bridge intercepts navigation from
-// Polaris s-* components (see app.jsx's no-plan fallback, which uses a raw
-// <a> for exactly this reason) -- so this performs the top-level navigation
+// Polaris s-* components (see the no-plan fallbacks in SetupSteps.jsx and
+// PlanUsage.jsx, which add a raw <a target="_top"> for exactly this reason) -- so this performs the top-level navigation
 // itself, imperatively, from a click handler App Bridge has no say over.
 //
 // `onClick` (not `href`/`target`) is deliberate: React 18 dispatches the

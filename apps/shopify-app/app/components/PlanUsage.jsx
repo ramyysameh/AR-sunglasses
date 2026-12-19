@@ -4,6 +4,14 @@ import TopLevelAdminAction from './TopLevelAdminAction'
 // Mirrors billing.server's PREVIEW_PLAN (that module is server-only).
 const PREVIEW_PLAN = 'Preview'
 
+// Same plain-anchor fallback as SetupSteps: a raw <a target="_top"> still
+// navigates if the s-button/App Bridge path does not.
+const SECONDARY_LINK = {
+  display: 'inline-flex', alignItems: 'center', padding: '6px 12px', borderRadius: '8px',
+  border: '1px solid #8a8a8a', color: '#303030', background: '#fff', fontWeight: 550,
+  fontSize: '13px', textDecoration: 'none',
+}
+
 /**
  * How full the meter is, 0-100. Clamped at both ends: `used` can exceed `limit`
  * when a plan is downgraded while mappings already exist, and a bar wider than
@@ -56,9 +64,12 @@ export default function PlanUsage({ usage, aiModels = null, freeModelUsed = fals
               </s-text>
             </s-stack>
             {usage.pricingUrl && (
-              <TopLevelAdminAction href={usage.pricingUrl} accessibilityLabel="Choose a plan" variant="secondary">
-                Choose a plan
-              </TopLevelAdminAction>
+              <s-stack direction="inline" gap="small-200" alignItems="center">
+                <TopLevelAdminAction href={usage.pricingUrl} accessibilityLabel="Choose a plan" variant="secondary">
+                  Choose a plan
+                </TopLevelAdminAction>
+                <a href={usage.pricingUrl} target="_top" style={SECONDARY_LINK}>Open plans</a>
+              </s-stack>
             )}
           </div>
         </s-stack>
