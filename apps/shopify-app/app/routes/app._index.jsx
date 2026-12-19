@@ -399,12 +399,13 @@ export default function Workspace() {
             amber at the limit and carries its own Upgrade action, and the guide
             surfaces the limit too. Three routes to the same pricing page on one
             screen was noise, not urgency. */}
-        <PlanUsage usage={data.usage} aiModels={data.aiModels} />
+        <PlanUsage usage={data.usage} aiModels={data.aiModels} freeModelUsed={data.freeModelUsed === true} />
         <SetupSteps
           setup={data.setup}
           embedUrl={data.embedUrl}
           storefrontUrl={data.storefrontUrl}
           pricingUrl={data.pricingUrl ?? data.usage?.pricingUrl ?? null}
+          freeModelUsed={data.freeModelUsed === true}
           aiEnabled={Boolean(data.aiModels)}
           onUploadModel={openAddTryOn}
           onCheckAgain={() => { checkEmbed(); refreshWorkspace() }}

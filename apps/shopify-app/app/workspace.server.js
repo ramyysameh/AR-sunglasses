@@ -20,13 +20,27 @@ import {
 // re-exported so existing server imports keep working.
 export { normalizeWorkspaceStatus, setupSteps, sortWorkspaceMappings, workspaceCounts, workspaceGuide }
 
+// The server refuses a new free model once the claim is consumed (a run reached
+// OpenAI), which is not the same as "an AI model was saved". Best-effort: a
+// failed read must not take the Workspace down, so it reads as "not used".
+async function isFreeModelConsumed(shop) {
+  try {
+    const claim = await prisma.freeModelClaim.findUnique({ where: { shop } })
+    return claim?.consumedAt != null
+  } catch (error) {
+    console.error('free model claim read failed', error)
+    return false
+  }
+}
+
 export async function loadWorkspace({ admin, shop, engineUrl }) {
   // Unpaid shops get the full workspace on the Preview tier (one product).
   const { planName, paid } = await getAdminPlan(admin, shop)
 
-  const [rawMappings, assets] = await Promise.all([
+  const [rawMappings, assets, freeModelUsed] = await Promise.all([
     listMappings(prisma, shop),
     prisma.modelAsset.findMany({ where: { shop }, orderBy: { createdAt: 'desc' } }),
+    paid ? false : isFreeModelConsumed(shop),
   ])
 
   try {
@@ -96,6 +110,7 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
     embedUrl,
     storefrontUrl,
     paid,
+    freeModelUsed,
     pricingUrl: pricingUrlFor(shop),
   }
 }

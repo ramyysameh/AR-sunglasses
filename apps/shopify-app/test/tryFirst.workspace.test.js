@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // DB-free: the Workspace loader for an unpaid shop (Preview tier).
-const h = vi.hoisted(() => ({ subs: [], mappings: [], assets: [] }))
+const h = vi.hoisted(() => ({ subs: [], mappings: [], assets: [], claim: null, claimReads: 0 }))
 
 vi.mock('../app/db.server.js', () => ({
-  default: { modelAsset: { findMany: async () => h.assets } },
+  default: {
+    modelAsset: { findMany: async () => h.assets },
+    freeModelClaim: { findUnique: async () => { h.claimReads += 1; return h.claim } },
+  },
 }))
 vi.mock('../app/models.server.js', () => ({ listMappings: async () => h.mappings }))
 vi.mock('../app/tryonMetafield.server.js', () => ({ publishMappings: async () => {} }))
@@ -23,6 +26,8 @@ beforeEach(() => {
   h.subs = []
   h.mappings = []
   h.assets = []
+  h.claim = null
+  h.claimReads = 0
 })
 
 describe('loadWorkspace on the Preview tier', () => {
@@ -47,5 +52,26 @@ describe('loadWorkspace on the Preview tier', () => {
     expect(result.paid).toBe(true)
     expect(result.usage.planName).toBe('Pro')
     expect(typeof result.pricingUrl).toBe('string')
+  })
+
+  it('freeModelUsed is true once the claim is consumed, even with no saved model', async () => {
+    h.claim = { shop, consumedAt: new Date() }
+    const result = await loadWorkspace({ admin, shop, engineUrl: 'https://engine.test/tryon/index.html' })
+    expect(result.freeModelUsed).toBe(true)
+  })
+
+  it('freeModelUsed is false with no claim or an unconsumed claim', async () => {
+    const run = () => loadWorkspace({ admin, shop, engineUrl: 'https://engine.test/tryon/index.html' })
+    expect((await run()).freeModelUsed).toBe(false)
+    h.claim = { shop, consumedAt: null }
+    expect((await run()).freeModelUsed).toBe(false)
+  })
+
+  it('paid shops get freeModelUsed false without reading the claim', async () => {
+    h.subs = [{ name: 'Pro', status: 'ACTIVE' }]
+    h.claim = { shop, consumedAt: new Date() }
+    const result = await loadWorkspace({ admin, shop, engineUrl: 'https://engine.test/tryon/index.html' })
+    expect(result.freeModelUsed).toBe(false)
+    expect(h.claimReads).toBe(0)
   })
 })

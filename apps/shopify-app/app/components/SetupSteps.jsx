@@ -35,7 +35,7 @@ function StepHeader({ index, step }) {
 // The plain anchor beside the plans button: App Bridge only intercepts
 // navigation from Polaris s-* components, so a target="_top" anchor is the
 // break-out that still works if the button misbehaves (see app.jsx's note).
-function UnpaidSetupSteps({ setup, pricingUrl, aiEnabled, onUploadModel }) {
+function UnpaidSetupSteps({ setup, pricingUrl, freeModelUsed, aiEnabled, onUploadModel }) {
   const byId = Object.fromEntries(setup.steps.map((step) => [step.id, step]))
   const makingModel = byId.pick.state === 'current' || byId.create.state === 'current'
   return (
@@ -47,10 +47,11 @@ function UnpaidSetupSteps({ setup, pricingUrl, aiEnabled, onUploadModel }) {
             {step.id === 'create' && makingModel && (
               <s-stack direction="block" gap="small-200">
                 <s-paragraph>
-                  Your first 3D model is free.{' '}
-                  {aiEnabled
-                    ? 'Use Create with AI below to build it from your product photos.'
-                    : 'Upload a 3D model of your frame to get started.'}
+                  {freeModelUsed
+                    ? 'Your free 3D model is used. Choose a plan to create more models. You can still upload your own .glb model.'
+                    : `Your first 3D model is free. ${aiEnabled
+                      ? 'Use Create with AI below to build it from your product photos.'
+                      : 'Upload a 3D model of your frame to get started.'}`}
                 </s-paragraph>
                 <s-stack direction="inline">
                   <s-button variant={aiEnabled ? 'tertiary' : 'primary'} onClick={onUploadModel}>Upload a .glb model</s-button>
@@ -58,7 +59,14 @@ function UnpaidSetupSteps({ setup, pricingUrl, aiEnabled, onUploadModel }) {
               </s-stack>
             )}
             {step.id === 'try' && step.state === 'current' && (
-              <s-paragraph>Scan the QR code with your phone to try your model on.</s-paragraph>
+              <s-stack direction="block" gap="small-200">
+                <s-paragraph>
+                  Add try-on to your product with your model, then preview it on your own face.
+                </s-paragraph>
+                <s-stack direction="inline">
+                  <s-button variant="primary" onClick={onUploadModel}>Add try-on</s-button>
+                </s-stack>
+              </s-stack>
             )}
             {step.id === 'plan' && step.state === 'current' && (
               <s-stack direction="block" gap="small-200">
@@ -86,11 +94,11 @@ function UnpaidSetupSteps({ setup, pricingUrl, aiEnabled, onUploadModel }) {
  * the page itself so it stays mounted (and keeps any in-flight bulk run) after
  * the first save moves setup past step 1. Hidden once all three are done.
  */
-export default function SetupSteps({ setup, embedUrl, storefrontUrl, pricingUrl = null, aiEnabled, onUploadModel, onCheckAgain }) {
+export default function SetupSteps({ setup, embedUrl, storefrontUrl, pricingUrl = null, freeModelUsed = false, aiEnabled, onUploadModel, onCheckAgain }) {
   if (!setup || setup.done) return null
   // An unpaid shop's setup has a "plan" step instead of "turn on try-on".
   if (setup.steps.some((step) => step.id === 'plan')) {
-    return <UnpaidSetupSteps setup={setup} pricingUrl={pricingUrl} aiEnabled={aiEnabled} onUploadModel={onUploadModel} />
+    return <UnpaidSetupSteps setup={setup} pricingUrl={pricingUrl} freeModelUsed={freeModelUsed} aiEnabled={aiEnabled} onUploadModel={onUploadModel} />
   }
   const [create, save, turnOn] = setup.steps
   const creating = create.state === 'current' || save.state === 'current'

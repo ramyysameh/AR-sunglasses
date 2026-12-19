@@ -5,16 +5,6 @@ import TopLevelAdminAction from './TopLevelAdminAction'
 const PREVIEW_PLAN = 'Preview'
 
 /**
- * The free AI model of a Preview shop is spent once its AI count reaches the
- * allowance (1). Derived from the allowance the loader already sends.
- * @param {{allowance: number|null, used: number, unlimited: boolean}|null} aiModels
- */
-export function freeModelUsed(aiModels) {
-  if (!aiModels || aiModels.unlimited || !Number.isFinite(aiModels.allowance)) return false
-  return aiModels.used >= aiModels.allowance
-}
-
-/**
  * How full the meter is, 0-100. Clamped at both ends: `used` can exceed `limit`
  * when a plan is downgraded while mappings already exist, and a bar wider than
  * its track renders as overflow rather than "full".
@@ -45,7 +35,7 @@ export function aiModelsLine({ allowance, used, unlimited }) {
  * so the panel never reads as missing.
  * @param {{usage: {planName: string|null, used: number, limit: number, unlimited: boolean, atLimit: boolean, pricingUrl: string|null}}} props
  */
-export default function PlanUsage({ usage, aiModels = null }) {
+export default function PlanUsage({ usage, aiModels = null, freeModelUsed = false }) {
   if (!usage) return null
 
   const planName = usage.planName ?? 'No plan'
@@ -60,7 +50,7 @@ export default function PlanUsage({ usage, aiModels = null }) {
             <s-stack direction="block" gap="small-200">
               <s-text type="strong">Free preview</s-text>
               <s-text color="subdued">
-                {freeModelUsed(aiModels)
+                {freeModelUsed
                   ? 'Your free 3D model is used. Choose a plan to create more models.'
                   : 'Your first 3D model is free.'}
               </s-text>

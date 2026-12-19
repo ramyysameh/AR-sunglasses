@@ -208,6 +208,10 @@ describe('Workspace route composition', () => {
     expect(panel.props.mapping).toBe(mapping)
     const steps = findComponent(unpaid, SetupSteps)
     expect(steps.props.pricingUrl).toBe('https://admin.shopify.com/pricing')
+    expect(steps.props.freeModelUsed).toBe(false)
+    const usedPage = render(baseData({ paid: false, freeModelUsed: true, setup }))
+    expect(findComponent(usedPage, SetupSteps).props.freeModelUsed).toBe(true)
+    expect(findComponent(usedPage, PlanUsage).props.freeModelUsed).toBe(true)
 
     // Paid shops, and unpaid shops with nothing mapped yet, do not get it.
     expect(findComponent(render(baseData({ mappings: [mapping], counts: { all: 1, live: 0, needsAttention: 1 } })), PreviewPanel)).toBeUndefined()

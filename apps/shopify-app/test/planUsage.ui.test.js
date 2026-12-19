@@ -108,7 +108,7 @@ describe('aiModelsLine', () => {
 
 describe('PlanUsage on the Preview tier', () => {
   const preview = (overrides = {}) => limited({ planName: 'Preview', used: 0, limit: 1, ...overrides })
-  const renderPreview = (usage, aiModels = null) => renderToStaticMarkup(React.createElement(PlanUsage, { usage, aiModels }))
+  const renderPreview = (usage, aiModels = null, freeModelUsed = false) => renderToStaticMarkup(React.createElement(PlanUsage, { usage, aiModels, freeModelUsed }))
 
   it('shows "Free preview" and a Choose a plan action instead of a plan meter', () => {
     const html = renderPreview(preview(), { allowance: 1, used: 0, unlimited: false, freeRemaining: 1 })
@@ -121,9 +121,10 @@ describe('PlanUsage on the Preview tier', () => {
     expect(html).not.toContain('Your free 3D model is used')
   })
 
-  it('says the free model is used once it has been generated', () => {
-    const html = renderPreview(preview(), { allowance: 1, used: 1, unlimited: false, freeRemaining: 0 })
+  it('says the free model is used once the claim is consumed, even with no saved model', () => {
+    const html = renderPreview(preview(), { allowance: 1, used: 0, unlimited: false, freeRemaining: 1 }, true)
     expect(html).toContain('Your free 3D model is used. Choose a plan to create more models.')
+    expect(html).not.toContain('Your first 3D model is free')
   })
 
   it('keeps the plan meter for paid plans', () => {

@@ -110,6 +110,19 @@ describe('SetupSteps (unpaid, four steps)', () => {
     expect(renderUnpaid(['current', 'upcoming', 'upcoming', 'upcoming'])).toContain('Your first 3D model is free')
   })
 
+  it('says the free model is used, with no free promise, when the claim is consumed', () => {
+    const html = renderUnpaid(['done', 'current', 'upcoming', 'upcoming'], { freeModelUsed: true })
+    expect(html).toContain('Your free 3D model is used. Choose a plan to create more models.')
+    expect(html).not.toContain('Your first 3D model is free')
+  })
+
+  it('at the try step tells the merchant to add try-on, with no QR promise', () => {
+    const html = renderUnpaid(['done', 'done', 'current', 'upcoming'])
+    expect(html).toContain('Add try-on to your product with your model, then preview it on your own face.')
+    expect(html).toMatch(/<s-button[^>]*>Add try-on<\/s-button>/)
+    expect(html).not.toContain('QR')
+  })
+
   it('omits the plan controls when there is no pricing URL', () => {
     const html = renderUnpaid(['done', 'done', 'done', 'current'], { pricingUrl: null })
     expect(html).not.toContain('Open plans')
