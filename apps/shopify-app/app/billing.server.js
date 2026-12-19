@@ -40,6 +40,52 @@ const PLAN_ALIASES = {
   '专业版': 'Pro',
 }
 
+// Half-price first month (2026-12-20). Private plans offered to win-back and
+// never-subscribed shops at half the regular price. Shopify private plans have
+// one fixed price, so the "first month only" part is enforced here: INTRO_DAYS
+// after the subscription starts, the plan stops counting as paid (admin falls
+// back to Preview, storefront stops serving) until the merchant moves to a
+// regular plan. A reminder shows for the last INTRO_REMINDER_DAYS.
+export const INTRO_PLAN_HANDLES = { 'starter-half': 'Starter', 'growth-half': 'Growth', 'pro-half': 'Pro' }
+export const INTRO_DAYS = 30
+export const INTRO_REMINDER_DAYS = 7
+const DAY_MS = 24 * 3600 * 1000
+Object.assign(PLAN_ALIASES, INTRO_PLAN_HANDLES)
+
+/** Whether a managed-pricing plan handle is one of the half-price first-month plans. */
+export function isIntroHandle(handle) {
+  return typeof handle === 'string' &&
+    Object.prototype.hasOwnProperty.call(INTRO_PLAN_HANDLES, handle.trim().toLowerCase())
+}
+
+/**
+ * When a half-price plan stops counting as paid: INTRO_DAYS after the
+ * subscription was created (or after `now` when Shopify gave no date).
+ * @param {string|Date|null|undefined} createdAt
+ * @param {Date} now
+ * @returns {Date}
+ */
+export function introEndsAtFrom(createdAt, now) {
+  const start = createdAt ? new Date(createdAt) : now
+  const base = Number.isNaN(start.getTime()) ? now : start
+  return new Date(base.getTime() + INTRO_DAYS * DAY_MS)
+}
+
+/**
+ * The merchant-facing state of a half-price plan at `now`.
+ * @param {Date} endsAt
+ * @param {Date} now
+ * @returns {{endsAt: string, ended: boolean, endingSoon: boolean}}
+ */
+export function introState(endsAt, now) {
+  const ended = now >= endsAt
+  return {
+    endsAt: endsAt.toISOString(),
+    ended,
+    endingSoon: !ended && endsAt.getTime() - now.getTime() <= INTRO_REMINDER_DAYS * DAY_MS,
+  }
+}
+
 /**
  * The code's plan name (Starter / Growth / Pro) for a subscription, from its
  * untranslated plan handle when known, else its (possibly translated) name.
@@ -143,13 +189,15 @@ export function planLimit(name) {
 
 /**
  * Whether the storefront try-on should serve for a shop's local subscription
- * row. True when ACTIVE, or lapsed but still inside the grace window.
- * @param {{status: string, graceEndsAt: Date|null}|null|undefined} sub
+ * row. True when ACTIVE, or lapsed but still inside the grace window. Never
+ * true for a half-price first-month plan whose month is over.
+ * @param {{status: string, graceEndsAt: Date|null, onIntroPlan?: boolean, introEndsAt?: Date|null}|null|undefined} sub
  * @param {Date} now
  * @returns {boolean}
  */
 export function isServable(sub, now) {
   if (!sub) return false
+  if (sub.onIntroPlan && sub.introEndsAt && now >= sub.introEndsAt) return false
   if (sub.status === 'ACTIVE') return true
   return Boolean(sub.graceEndsAt) && now < sub.graceEndsAt
 }
@@ -168,24 +216,37 @@ export async function getShopSubscription(prisma, shop) {
  * now + GRACE_PERIOD_DAYS and later non-ACTIVE updates preserve it.
  * @param {import('@prisma/client').PrismaClient} prisma
  * @param {string} shop
- * @param {{name: string|null, status: string, handle?: string|null}} sub
+ * A half-price plan going ACTIVE records when its month ends. The earliest end
+ * is kept, so hopping between half-price plans cannot restart the month.
+ * @param {{name: string|null, status: string, handle?: string|null, createdAt?: string|null, intro?: boolean}} sub
  * @param {Date} now
  */
 export async function applySubscriptionUpdate(prisma, shop, sub, now) {
   const status = sub.status
   const planName = canonicalPlanName(sub.name, sub.handle)
-  let graceEndsAt = null
+  // `intro` lets a caller with no handle (the reconcile lapse path) say it.
+  const intro = sub.intro ?? isIntroHandle(sub.handle)
+  const existing = await prisma.shopSubscription.findUnique({ where: { shop } })
   if (status !== 'ACTIVE') {
-    const existing = await prisma.shopSubscription.findUnique({ where: { shop } })
-    if (isReplacedPlanLapse(existing, planName)) return existing
-    graceEndsAt =
+    if (isReplacedPlanLapse(existing, planName, intro)) return existing
+    const graceEndsAt =
       existing?.graceEndsAt ??
-      new Date(now.getTime() + GRACE_PERIOD_DAYS * 24 * 3600 * 1000)
+      new Date(now.getTime() + GRACE_PERIOD_DAYS * DAY_MS)
+    return prisma.shopSubscription.upsert({
+      where: { shop },
+      update: { planName, status, graceEndsAt },
+      create: { shop, planName, status, graceEndsAt, onIntroPlan: intro, introEndsAt: intro ? introEndsAtFrom(sub.createdAt, now) : null },
+    })
+  }
+  let introEndsAt = existing?.introEndsAt ?? null
+  if (intro) {
+    const computed = introEndsAtFrom(sub.createdAt, now)
+    if (!introEndsAt || computed < introEndsAt) introEndsAt = computed
   }
   return prisma.shopSubscription.upsert({
     where: { shop },
-    update: { planName, status, graceEndsAt },
-    create: { shop, planName, status, graceEndsAt },
+    update: { planName, status, graceEndsAt: null, onIntroPlan: intro, introEndsAt },
+    create: { shop, planName, status, graceEndsAt: null, onIntroPlan: intro, introEndsAt },
   })
 }
 
@@ -193,13 +254,17 @@ export async function applySubscriptionUpdate(prisma, shop, sub, now) {
  * A plan switch fires two webhooks: the new plan ACTIVE and the old plan
  * CANCELLED, in either order. When the cancel lands last it must not overwrite
  * the new plan (that cut a paying Pro shop down to "Starter, cancelled").
- * A lapse only counts when it is for the plan the row currently holds.
- * @param {{planName: string|null, status: string}|null|undefined} existing
+ * A lapse only counts when it is for the plan the row currently holds. The
+ * half-price and regular plans of one tier share a name, so the half-price
+ * flag is part of the comparison (moving Starter half-price -> Starter).
+ * @param {{planName: string|null, status: string, onIntroPlan?: boolean}|null|undefined} existing
  * @param {string|null} lapsedPlan canonical name of the non-ACTIVE subscription
+ * @param {boolean} [lapsedIntro] whether the lapsed subscription is a half-price plan
  * @returns {boolean}
  */
-export function isReplacedPlanLapse(existing, lapsedPlan) {
-  return existing?.status === 'ACTIVE' && existing.planName !== lapsedPlan
+export function isReplacedPlanLapse(existing, lapsedPlan, lapsedIntro = false) {
+  return existing?.status === 'ACTIVE' &&
+    (existing.planName !== lapsedPlan || Boolean(existing.onIntroPlan) !== Boolean(lapsedIntro))
 }
 
 const ACTIVE_SUBSCRIPTIONS_QUERY = `#graphql
@@ -208,10 +273,28 @@ const ACTIVE_SUBSCRIPTIONS_QUERY = `#graphql
       activeSubscriptions {
         name
         status
+        createdAt
         lineItems { plan { pricingDetails { ... on AppRecurringPricing { planHandle } } } }
       }
     }
   }`
+
+/**
+ * The shop's ACTIVE subscription read live from Shopify, or null.
+ * `intro` is set only for a half-price first-month plan.
+ */
+async function readActiveSubscription(admin, now) {
+  const res = await admin.graphql(ACTIVE_SUBSCRIPTIONS_QUERY)
+  const body = await res.json()
+  const subs = body?.data?.currentAppInstallation?.activeSubscriptions ?? []
+  const active = subs.find((s) => s.status === 'ACTIVE')
+  if (!active) return null
+  const handle = planHandleOf(active)
+  return {
+    planName: canonicalPlanName(active.name, handle),
+    intro: isIntroHandle(handle) ? introState(introEndsAtFrom(active.createdAt, now), now) : null,
+  }
+}
 
 /**
  * The name of the shop's ACTIVE subscription, read live from Shopify in admin
@@ -224,23 +307,28 @@ const ACTIVE_SUBSCRIPTIONS_QUERY = `#graphql
 export async function getActivePlanName(admin, shop = null) {
   // Owner-comped stores skip the live Shopify check and read as the top plan.
   if (hasFreeAccess(shop)) return 'Pro'
-  const res = await admin.graphql(ACTIVE_SUBSCRIPTIONS_QUERY)
-  const body = await res.json()
-  const subs = body?.data?.currentAppInstallation?.activeSubscriptions ?? []
-  const active = subs.find((s) => s.status === 'ACTIVE')
-  return active ? canonicalPlanName(active.name, planHandleOf(active)) : null
+  const active = await readActiveSubscription(admin, new Date())
+  return active && !active.intro?.ended ? active.planName : null
 }
 
 /**
  * The admin's view of a shop's plan: the active plan, or PREVIEW_PLAN when
- * there is no subscription. `paid` is true only for a real active plan.
+ * there is no subscription. `paid` is true only for a real active plan. A
+ * half-price plan adds `intro` ({endsAt, ended, endingSoon}); once its month
+ * is over the shop is unpaid again, on the Preview tier.
  * @param {{graphql: (q: string) => Promise<Response>}} admin
  * @param {string|null} [shop] myshopify domain, for the owner-comp short-circuit
- * @returns {Promise<{planName: string, paid: boolean}>}
+ * @param {Date} [now]
+ * @returns {Promise<{planName: string, paid: boolean, intro?: {endsAt: string, ended: boolean, endingSoon: boolean}}>}
  */
-export async function getAdminPlan(admin, shop = null) {
-  const activePlan = await getActivePlanName(admin, shop)
-  return { planName: activePlan ?? PREVIEW_PLAN, paid: Boolean(activePlan) }
+export async function getAdminPlan(admin, shop = null, now = new Date()) {
+  if (hasFreeAccess(shop)) return { planName: 'Pro', paid: true }
+  const active = await readActiveSubscription(admin, now)
+  if (!active) return { planName: PREVIEW_PLAN, paid: false }
+  if (!active.intro) return { planName: active.planName, paid: true }
+  return active.intro.ended
+    ? { planName: PREVIEW_PLAN, paid: false, intro: active.intro }
+    : { planName: active.planName, paid: true, intro: active.intro }
 }
 
 /**

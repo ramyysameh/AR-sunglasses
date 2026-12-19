@@ -1,4 +1,4 @@
-import { applySubscriptionUpdate } from './billing.server.js'
+import { applySubscriptionUpdate, planHandleOf } from './billing.server.js'
 
 // The app_subscriptions/update webhook is the fast path that keeps
 // ShopSubscription current. It is not a guarantee: a delivery can be dropped,
@@ -15,7 +15,12 @@ import { applySubscriptionUpdate } from './billing.server.js'
 const ACTIVE_SUBSCRIPTIONS_QUERY = `#graphql
   query ActiveSubscriptions {
     currentAppInstallation {
-      activeSubscriptions { name status }
+      activeSubscriptions {
+        name
+        status
+        createdAt
+        lineItems { plan { pricingDetails { ... on AppRecurringPricing { planHandle } } } }
+      }
     }
   }`
 
@@ -79,8 +84,8 @@ export async function reconcileShop(
   // that timestamp is unrecoverable once the webhook is gone. Erring toward the
   // merchant matches what the webhook itself would have stamped.
   const next = active
-    ? { name: active.name, status: 'ACTIVE' }
-    : { name: existing?.planName ?? null, status: 'CANCELLED' }
+    ? { name: active.name, status: 'ACTIVE', handle: planHandleOf(active), createdAt: active.createdAt ?? null }
+    : { name: existing?.planName ?? null, status: 'CANCELLED', intro: Boolean(existing?.onIntroPlan) }
 
   const row = await applySubscriptionUpdate(prisma, shop, next, now)
   const after = `${row.planName}/${row.status}`

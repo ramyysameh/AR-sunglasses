@@ -18,6 +18,7 @@ import { useMarkFitReviewed } from '../components/useMarkFitReviewed'
 import ModelPicker from '../components/ModelPicker'
 import PhotoTryonCard from '../components/PhotoTryonCard'
 import PlanUsage from '../components/PlanUsage'
+import IntroPlanBanner from '../components/IntroPlanBanner'
 import PreviewPanel from '../components/PreviewPanel'
 import EmbedOffBanner from '../components/EmbedOffBanner'
 import SetupSteps from '../components/SetupSteps'
@@ -405,6 +406,7 @@ export default function Workspace() {
             amber at the limit and carries its own Upgrade action, and the guide
             surfaces the limit too. Three routes to the same pricing page on one
             screen was noise, not urgency. */}
+        <IntroPlanBanner intro={data.intro} pricingUrl={data.pricingUrl} />
         <PlanUsage
           usage={data.usage}
           aiModels={data.aiModels}

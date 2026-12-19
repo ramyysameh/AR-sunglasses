@@ -14,6 +14,8 @@ import {
   applySubscriptionUpdate,
   isReplacedPlanLapse,
   requireActivePlanForAction,
+  isIntroHandle,
+  INTRO_DAYS,
 } from '../app/billing.server.js'
 
 function fakeAdmin(activeSubscriptions) {
@@ -242,5 +244,93 @@ describe('Preview tier', () => {
   })
   it('unknown plan names still fail closed', () => {
     expect(planLimit('Mystery')).toBe(0)
+  })
+})
+
+describe('half-price first-month plans', () => {
+  const DAY = 24 * 3600 * 1000
+  const created = '2026-12-21T10:00:00Z'
+  const start = new Date(created)
+  function fakePrisma() {
+    const rows = new Map()
+    return {
+      rows,
+      shopSubscription: {
+        findUnique: async ({ where }) => rows.get(where.shop) ?? null,
+        upsert: async ({ where, update, create }) => {
+          const row = rows.has(where.shop) ? { ...rows.get(where.shop), ...update } : { ...create }
+          rows.set(where.shop, row)
+          return row
+        },
+      },
+    }
+  }
+  const shop = 'half.myshopify.com'
+  const introSub = (handle, name, createdAt = created) => ({
+    name, status: 'ACTIVE', createdAt,
+    lineItems: [{ plan: { pricingDetails: { planHandle: handle } } }],
+  })
+
+  it('maps the half-price handles to their tier', () => {
+    expect(isIntroHandle('starter-half')).toBe(true)
+    expect(isIntroHandle('starter')).toBe(false)
+    expect(canonicalPlanName('Starter (half price)', 'starter-half')).toBe('Starter')
+    expect(canonicalPlanName('x', 'growth-half')).toBe('Growth')
+    expect(canonicalPlanName('x', 'pro-half')).toBe('Pro')
+  })
+
+  it('records when the month ends and stops serving after it', async () => {
+    const prisma = fakePrisma()
+    await applySubscriptionUpdate(prisma, shop, { name: 'Starter', status: 'ACTIVE', handle: 'starter-half', createdAt: created }, start)
+    const row = prisma.rows.get(shop)
+    expect(row).toMatchObject({ planName: 'Starter', onIntroPlan: true })
+    expect(row.introEndsAt.getTime()).toBe(start.getTime() + INTRO_DAYS * DAY)
+    expect(isServable(row, new Date(start.getTime() + 29 * DAY))).toBe(true)
+    expect(isServable(row, new Date(start.getTime() + 30 * DAY))).toBe(false)
+  })
+
+  it('serves again once the shop moves to the regular plan, whatever the webhook order', async () => {
+    for (const order of ['activeFirst', 'cancelFirst']) {
+      const prisma = fakePrisma()
+      await applySubscriptionUpdate(prisma, shop, { name: 'Starter', status: 'ACTIVE', handle: 'starter-half', createdAt: created }, start)
+      const later = new Date(start.getTime() + 31 * DAY)
+      const regular = { name: 'Starter', status: 'ACTIVE', handle: 'starter' }
+      const cancel = { name: 'Starter', status: 'CANCELLED', handle: 'starter-half' }
+      const steps = order === 'activeFirst' ? [regular, cancel] : [cancel, regular]
+      for (const s of steps) await applySubscriptionUpdate(prisma, shop, s, later)
+      const row = prisma.rows.get(shop)
+      expect(row).toMatchObject({ planName: 'Starter', status: 'ACTIVE', onIntroPlan: false, graceEndsAt: null })
+      expect(isServable(row, later)).toBe(true)
+    }
+  })
+
+  it('hopping to another half-price plan does not restart the month', async () => {
+    const prisma = fakePrisma()
+    await applySubscriptionUpdate(prisma, shop, { name: 'Starter', status: 'ACTIVE', handle: 'starter-half', createdAt: created }, start)
+    const hop = new Date(start.getTime() + 20 * DAY)
+    await applySubscriptionUpdate(prisma, shop, { name: 'Pro', status: 'ACTIVE', handle: 'pro-half', createdAt: hop.toISOString() }, hop)
+    expect(prisma.rows.get(shop).introEndsAt.getTime()).toBe(start.getTime() + INTRO_DAYS * DAY)
+  })
+
+  it('a lapse of the half-price plan is not ignored as a replaced plan', async () => {
+    const prisma = fakePrisma()
+    await applySubscriptionUpdate(prisma, shop, { name: 'Starter', status: 'ACTIVE', handle: 'starter-half', createdAt: created }, start)
+    await applySubscriptionUpdate(prisma, shop, { name: 'Starter', status: 'CANCELLED', intro: true }, start)
+    expect(prisma.rows.get(shop).status).toBe('CANCELLED')
+  })
+
+  it('admin: paid during the month, reminder in the last week, Preview after', async () => {
+    const admin = fakeAdmin([introSub('growth-half', 'Growth')])
+    const early = await getAdminPlan(admin, shop, new Date(start.getTime() + 2 * DAY))
+    expect(early).toMatchObject({ planName: 'Growth', paid: true, intro: { ended: false, endingSoon: false } })
+    const late = await getAdminPlan(admin, shop, new Date(start.getTime() + 25 * DAY))
+    expect(late).toMatchObject({ planName: 'Growth', paid: true, intro: { ended: false, endingSoon: true } })
+    const over = await getAdminPlan(admin, shop, new Date(start.getTime() + 30 * DAY))
+    expect(over).toMatchObject({ planName: PREVIEW_PLAN, paid: false, intro: { ended: true } })
+  })
+
+  it('regular plans carry no intro state', async () => {
+    const admin = fakeAdmin([{ name: 'Growth', status: 'ACTIVE', createdAt: created, lineItems: [] }])
+    expect(await getAdminPlan(admin, shop, new Date(start.getTime() + 90 * DAY))).toEqual({ planName: 'Growth', paid: true })
   })
 })

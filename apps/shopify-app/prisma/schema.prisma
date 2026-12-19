@@ -101,6 +101,10 @@ model ShopSubscription {
   planName    String?
   status      String
   graceEndsAt DateTime?
+  // Half-price first-month plan (billing.server INTRO_PLAN_HANDLES): whether the
+  // current subscription is one, and when its month ends (earliest kept).
+  onIntroPlan Boolean   @default(false)
+  introEndsAt DateTime?
   updatedAt   DateTime  @updatedAt
 }
 

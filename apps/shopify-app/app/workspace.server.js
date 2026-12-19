@@ -36,7 +36,7 @@ async function isFreeModelConsumed(shop) {
 
 export async function loadWorkspace({ admin, shop, engineUrl }) {
   // Unpaid shops get the full workspace on the Preview tier (one product).
-  const { planName, paid } = await getAdminPlan(admin, shop)
+  const { planName, paid, intro } = await getAdminPlan(admin, shop)
 
   const [rawMappings, assets, freeModelUsed] = await Promise.all([
     listMappings(prisma, shop),
@@ -111,6 +111,8 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
     embedUrl,
     storefrontUrl,
     paid,
+    // Half-price first-month plan state, or null: drives IntroPlanBanner.
+    intro: intro ?? null,
     freeModelUsed,
     pricingUrl: pricingUrlFor(shop),
   }
