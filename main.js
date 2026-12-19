@@ -4,6 +4,7 @@ import { checkEnvironment } from './src/support/capabilities.js'
 import { defaultGlassesKey, registerRuntimeGlassesConfig } from './src/config/arConfig.js'
 import { toEngineModelConfig } from './src/tryon/fitMetadataAdapter.js'
 import { buildRegisterModelUrl } from './src/tryon/registerModelUrl.js'
+import { applyPreviewLayout } from './src/tryon/previewLayout.js'
 
 const video = document.getElementById('camera-feed')
 const canvas = document.getElementById('overlay-canvas')
@@ -19,6 +20,8 @@ const modelUrl = params.get('model') || undefined
 const fitFile = params.get('fit') || undefined
 const src = params.get('src') || undefined
 const previewToken = params.get('pt') || undefined
+
+applyPreviewLayout(params, document.body)
 
 let tryOnEngine = null
 
