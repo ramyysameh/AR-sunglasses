@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 // In-memory stand-in for the parts of Prisma that generations.server.js uses
-// (modelGeneration, plus modelAsset.findUnique by id and findMany),
+// (modelGeneration, modelAsset.findUnique by id and findMany, freeModelClaim),
 // so its tests never touch the shared Neon database. Supports equality,
 // { in }, { not }, { gte } and { lt } filters, orderBy { createdAt: 'desc' },
 // and plain-value updates -- nothing more. Anything else THROWS instead of
@@ -152,9 +152,40 @@ export function createFakePrisma() {
       return [...assets.values()].filter((asset) => matches(asset, where)).map(copy)
     },
   }
+  // The one free model of an unpaid shop, keyed by shop. findUnique by shop,
+  // upsert and updateMany are all generations.server.js uses; tests read and
+  // seed `rows` directly.
+  const claims = []
+  const freeModelClaim = {
+    rows: claims,
+    async findUnique({ where }) {
+      const keys = Object.keys(where ?? {})
+      if (keys.length !== 1 || keys[0] !== 'shop') throw unsupported(`freeModelClaim.findUnique where ${JSON.stringify(keys)}`)
+      return copy(claims.find((claim) => claim.shop === where.shop))
+    },
+    async upsert({ where, create, update }) {
+      const keys = Object.keys(where ?? {})
+      if (keys.length !== 1 || keys[0] !== 'shop') throw unsupported(`freeModelClaim.upsert where ${JSON.stringify(keys)}`)
+      const existing = claims.find((claim) => claim.shop === where.shop)
+      if (existing) {
+        Object.assign(existing, checkedData(update, 'freeModelClaim.upsert'))
+        return copy(existing)
+      }
+      const row = { claimedAt: new Date(), consumedAt: null, ...checkedData(create, 'freeModelClaim.upsert') }
+      claims.push(row)
+      return copy(row)
+    },
+    async updateMany({ where, data }) {
+      const fields = checkedData(data, 'freeModelClaim.updateMany')
+      const hit = claims.filter((claim) => matches(claim, where))
+      for (const claim of hit) Object.assign(claim, fields)
+      return { count: hit.length }
+    },
+  }
   const prisma = {
     modelGeneration,
     modelAsset,
+    freeModelClaim,
     locks: [],
     async $executeRaw(_strings, ...values) {
       prisma.locks.push(values)

@@ -1,4 +1,4 @@
-import { aiModelAllowance } from './billing.server.js'
+import { aiModelAllowance, PREVIEW_PLAN } from './billing.server.js'
 import { startGeneration, checkGeneration, cancelGeneration } from './modelGenerator.server.js'
 import { recordOpenAiUsage } from './openAiUsage.server.js'
 import { calibrateUpload } from './calibration.server.js'
@@ -77,14 +77,43 @@ async function slotsInUse(prisma, shop) {
  * would be refused doesn't leave uploaded photos behind.
  * `planName` undefined skips the allowance check (internal callers only; every
  * request path passes the shop's plan).
+ * On PREVIEW_PLAN (no subscription) the one free model is checked first, so an
+ * unpaid shop is always told FREE_MODEL_USED rather than ALLOWANCE_USED.
+ * `photoSetId` is the set a retry belongs to; without it this is a new set.
  */
-export async function assertCanStartGeneration(prisma, shop, now = new Date(), planName = undefined) {
+export async function assertCanStartGeneration(prisma, shop, now = new Date(), planName = undefined, { photoSetId } = {}) {
+  if (planName === PREVIEW_PLAN) await assertFreeModelLeft(prisma, shop, photoSetId)
   if (planName !== undefined) await assertAllowanceLeft(prisma, shop, planName)
   const { remaining, code, used } = await startLimits(prisma, shop, now)
   if (remaining <= 0) {
     throw tagged(code, code === 'WEEKLY_LIMIT'
       ? `shop started ${used.week} generations since ${weekStart(now).toISOString()}`
       : `shop started ${used.day} generations in 24h`)
+  }
+}
+
+const freeModelUsed = (detail) => tagged('FREE_MODEL_USED', `the free AI model is used: ${detail}`)
+
+/**
+ * A shop with no plan gets one free AI model, ever: one photo set (the first
+ * run plus the LIMITS.retries merchant retries RETRY_LIMIT already allows).
+ * - A retry must be of the claimed set.
+ * - A new set is refused once the claim was consumed (a run of it reached
+ *   OpenAI; the claim outlives purged generations), or while the shop has any
+ *   generation other than a start_failed one. A set whose runs all failed to
+ *   start never reached OpenAI, so it gives the free model back.
+ */
+async function assertFreeModelLeft(prisma, shop, photoSetId) {
+  const claim = await prisma.freeModelClaim.findUnique({ where: { shop } })
+  if (photoSetId) {
+    if (claim?.photoSetId !== photoSetId) throw freeModelUsed('retry of a set that is not the free one')
+    return
+  }
+  if (claim?.consumedAt) throw freeModelUsed(`free model consumed at ${claim.consumedAt.toISOString()}`)
+  // Filtered here, not with NOT in the query: the fake Prisma has no NOT.
+  const rows = await prisma.modelGeneration.findMany({ where: { shop }, select: { status: true, error: true } })
+  if (rows.some((r) => !(r.status === 'failed' && r.error === 'start_failed'))) {
+    throw freeModelUsed('shop already has AI generations')
   }
 }
 
@@ -236,7 +265,7 @@ export async function createGeneration(prisma, {
       throw tagged('BAD_PHOTOS', "expected 3 or 4 of this shop's uploaded photos")
     }
 
-    await assertCanStartGeneration(tx, shop, now, planName)
+    await assertCanStartGeneration(tx, shop, now, planName, { photoSetId: parentRow ? photoSetId : undefined })
 
     const startNow = (await slotsInUse(tx, shop)) < LIMITS.running
     const created = await tx.modelGeneration.create({
@@ -245,6 +274,15 @@ export async function createGeneration(prisma, {
         status: 'queued', startedAt: startNow ? now : null, createdAt: now,
       },
     })
+    // The new set becomes the free one (or replaces one that never reached
+    // OpenAI). Consumed only once a run of it starts (startRow).
+    if (planName === PREVIEW_PLAN && !parentRow) {
+      await tx.freeModelClaim.upsert({
+        where: { shop },
+        create: { shop, photoSetId },
+        update: { photoSetId, consumedAt: null },
+      })
+    }
     return { generation: created, parent: parentRow }
   })
 
@@ -274,10 +312,22 @@ async function startRow(prisma, generation, now) {
     })
   }
   // A database error here must surface, not mark a live OpenAI job as failed.
-  return prisma.modelGeneration.update({
+  const running = await prisma.modelGeneration.update({
     where: { id: generation.id },
     data: { status: 'running', providerJobId, startedAt: now },
   })
+  // This run reached OpenAI, so an unpaid shop's free model is now used (a
+  // no-op for every other set). Logged, not thrown: the job is running and the
+  // running row already refuses a second free set.
+  try {
+    await prisma.freeModelClaim.updateMany({
+      where: { shop: generation.shop, photoSetId: generation.photoSetId, consumedAt: null },
+      data: { consumedAt: now },
+    })
+  } catch (error) {
+    console.error('Free model claim update failed', generation.id, error)
+  }
+  return running
 }
 
 /**

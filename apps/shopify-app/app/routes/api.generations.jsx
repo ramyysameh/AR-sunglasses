@@ -32,13 +32,14 @@ const STATUS_BY_CODE = {
   RETRY_LIMIT: 409,
   GLB_MISSING: 409,
   ALLOWANCE_USED: 403,
+  FREE_MODEL_USED: 402,
   TOO_MANY_RUNNING: 429,
   DAILY_LIMIT: 429,
   WEEKLY_LIMIT: 429,
 }
 
 // Thrown by createGeneration before it creates the row.
-const PRE_INSERT_CODES = new Set(['BAD_PHOTOS', 'TOO_MANY_RUNNING', 'DAILY_LIMIT', 'WEEKLY_LIMIT', 'ALLOWANCE_USED'])
+const PRE_INSERT_CODES = new Set(['BAD_PHOTOS', 'TOO_MANY_RUNNING', 'DAILY_LIMIT', 'WEEKLY_LIMIT', 'ALLOWANCE_USED', 'FREE_MODEL_USED'])
 
 const MESSAGES = {
   BAD_PHOTOS: 'Choose 3 or 4 photos (front and sides work best).',
@@ -51,12 +52,15 @@ const MESSAGES = {
   RETRY_LIMIT: "You've used all 3 retries for these photos. Start again with different photos.",
   GLB_MISSING: "This model's file is no longer available. Try generating it again.",
   ALLOWANCE_USED: "You've used all the AI models included in your plan. Upgrade your plan to create more.",
+  FREE_MODEL_USED: 'Your free 3D model is used. Choose a plan to create more models.',
   TOO_MANY_RUNNING: 'Too many models are being generated. Wait for one to finish.',
   DAILY_LIMIT: `You've reached today's limit of ${LIMITS.perDay} AI generations. Try again tomorrow.`,
   WEEKLY_LIMIT: `You've reached this week's limit of ${LIMITS.perWeek} AI generations. It resets on Sunday.`,
 }
 
-const START_LIMIT_CODES = new Set(['DAILY_LIMIT', 'WEEKLY_LIMIT'])
+// A bulk request stops at the first of these: every later product would be
+// refused the same way, so its imported photos are deleted instead.
+const START_LIMIT_CODES = new Set(['DAILY_LIMIT', 'WEEKLY_LIMIT', 'FREE_MODEL_USED'])
 
 const SHOP_ID_QUERY = `#graphql
   query ShopId {

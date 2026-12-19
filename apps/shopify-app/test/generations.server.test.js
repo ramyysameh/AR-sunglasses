@@ -293,6 +293,99 @@ describe('createGeneration', () => {
   })
 })
 
+describe('the one free model (Preview plan)', () => {
+  const PREVIEW = { shop: SHOP, shopGid: SHOP_GID, planName: 'Preview', now: NOW }
+
+  beforeEach(() => {
+    let n = 0
+    deps.start.mockImplementation(async () => ({ providerJobId: `resp_${++n}` }))
+  })
+
+  it('Preview shop can start one new photo set and it claims it', async () => {
+    const prisma = createFakePrisma()
+    const g = await generations.createGeneration(prisma, { ...PREVIEW, photoRefs: PHOTOS })
+    expect(g).toMatchObject({ status: 'running' })
+    expect(prisma.freeModelClaim.rows).toHaveLength(1)
+    expect(prisma.freeModelClaim.rows[0]).toMatchObject({ shop: SHOP, photoSetId: g.photoSetId, consumedAt: NOW })
+  })
+
+  it('Preview shop can retry its free set up to 3 times', async () => {
+    const prisma = createFakePrisma()
+    const first = await generations.createGeneration(prisma, { ...PREVIEW, photoRefs: PHOTOS })
+    let parent = first
+    for (const [i, status] of ['failed', 'ready', 'failed'].entries()) {
+      await prisma.modelGeneration.update({ where: { id: parent.id }, data: { status } })
+      parent = await generations.createGeneration(prisma, { ...PREVIEW, retryOf: parent.id })
+      expect(parent).toMatchObject({ status: 'running', photoSetId: first.photoSetId, retryIndex: i + 1 })
+    }
+    await prisma.modelGeneration.update({ where: { id: parent.id }, data: { status: 'failed' } })
+    await expect(generations.createGeneration(prisma, { ...PREVIEW, retryOf: parent.id }))
+      .rejects.toMatchObject({ code: 'RETRY_LIMIT' })
+  })
+
+  it('second new set is refused while the first is in flight', async () => {
+    const prisma = createFakePrisma()
+    await generations.createGeneration(prisma, { ...PREVIEW, photoRefs: PHOTOS })
+    await expect(generations.createGeneration(prisma, { ...PREVIEW, photoRefs: PHOTOS }))
+      .rejects.toMatchObject({ code: 'FREE_MODEL_USED' })
+    expect(prisma.modelGeneration.rows).toHaveLength(1)
+  })
+
+  it('start_failed first run gives the free model back', async () => {
+    const prisma = createFakePrisma()
+    deps.start.mockRejectedValueOnce(new Error('429'))
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const failed = await generations.createGeneration(prisma, { ...PREVIEW, photoRefs: PHOTOS })
+      expect(failed).toMatchObject({ status: 'failed', error: 'start_failed' })
+    } finally {
+      logged.mockRestore()
+    }
+    expect(prisma.freeModelClaim.rows[0].consumedAt).toBeNull()
+    const second = await generations.createGeneration(prisma, { ...PREVIEW, photoRefs: PHOTOS })
+    expect(second).toMatchObject({ status: 'running' })
+    expect(prisma.freeModelClaim.rows).toHaveLength(1)
+    expect(prisma.freeModelClaim.rows[0]).toMatchObject({ photoSetId: second.photoSetId, consumedAt: NOW })
+  })
+
+  it('refuses a new set for a shop with earlier generations', async () => {
+    const prisma = createFakePrisma()
+    await seed(prisma, ['saved'])
+    // FREE_MODEL_USED, not ALLOWANCE_USED: the free check runs first.
+    await expect(generations.createGeneration(prisma, { ...PREVIEW, photoRefs: PHOTOS }))
+      .rejects.toMatchObject({ code: 'FREE_MODEL_USED' })
+    await expect(generations.assertCanStartGeneration(prisma, SHOP, NOW, 'Preview'))
+      .rejects.toMatchObject({ code: 'FREE_MODEL_USED' })
+    expect(deps.start).not.toHaveBeenCalled()
+  })
+
+  it('consumed claim refuses a new set even after generations are purged', async () => {
+    const prisma = createFakePrisma()
+    prisma.freeModelClaim.rows.push({ shop: SHOP, photoSetId: 'old-set', claimedAt: NOW, consumedAt: new Date() })
+    await expect(generations.createGeneration(prisma, { ...PREVIEW, photoRefs: PHOTOS }))
+      .rejects.toMatchObject({ code: 'FREE_MODEL_USED' })
+    await expect(generations.assertCanStartGeneration(prisma, SHOP, NOW, 'Preview'))
+      .rejects.toMatchObject({ code: 'FREE_MODEL_USED' })
+    expect(prisma.modelGeneration.rows).toHaveLength(0)
+  })
+
+  it('refuses a retry of a set that is not the claimed one', async () => {
+    const prisma = createFakePrisma()
+    const other = await prisma.modelGeneration.create({ data: row({ status: 'failed', photoSetId: 'paid-era-set' }) })
+    prisma.freeModelClaim.rows.push({ shop: SHOP, photoSetId: 'set-1', claimedAt: NOW, consumedAt: NOW })
+    await expect(generations.createGeneration(prisma, { ...PREVIEW, retryOf: other.id }))
+      .rejects.toMatchObject({ code: 'FREE_MODEL_USED' })
+  })
+
+  it('paid plans are unaffected', async () => {
+    const prisma = createFakePrisma()
+    await generations.createGeneration(prisma, { shop: SHOP, shopGid: SHOP_GID, photoRefs: PHOTOS, planName: 'Starter', now: NOW })
+    await expect(generations.createGeneration(prisma, { shop: SHOP, shopGid: SHOP_GID, photoRefs: PHOTOS, planName: 'Starter', now: NOW }))
+      .resolves.toMatchObject({ status: 'running' })
+    expect(prisma.freeModelClaim.rows).toHaveLength(0)
+  })
+})
+
 describe('isShopPhotoRef', () => {
   it("accepts only this shop's photo keys", () => {
     for (const ref of PHOTOS) expect(generations.isShopPhotoRef(SHOP, ref)).toBe(true)

@@ -57,4 +57,24 @@ describe('purgeShopData and AI generations', () => {
     expect(photoRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
     expect(offRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
   })
+
+  it('does not delete the free model claim', async () => {
+    const claimRows = [{ shop: SHOP, photoSetId: 'set-1', claimedAt: new Date(), consumedAt: new Date() }]
+    const prisma = {
+      modelAsset: table([]),
+      productMapping: table([]),
+      session: table([]),
+      shopSubscription: table([]),
+      modelGeneration: table([]),
+      photoTryon: table([]),
+      photoTryonOff: table([]),
+      openAiUsage: table([]),
+      freeModelClaim: table(claimRows),
+    }
+
+    await purgeShopData(prisma, SHOP)
+
+    expect(claimRows).toHaveLength(1)
+    expect(claimRows[0].shop).toBe(SHOP)
+  })
 })

@@ -189,3 +189,15 @@ model OpenAiUsage {
   @@index([shop, createdAt])
   @@index([createdAt])
 }
+
+// The one free AI model a shop with no plan may create (try before choosing a
+// plan): the photo set it went to, and when a run of that set first reached
+// OpenAI (consumedAt; until then a start_failed run gives the model back).
+// Shop domain + timestamps only, and NOT deleted by shop/redact, so a reinstall
+// can't reset it.
+model FreeModelClaim {
+  shop       String    @id
+  photoSetId String
+  claimedAt  DateTime  @default(now())
+  consumedAt DateTime?
+}

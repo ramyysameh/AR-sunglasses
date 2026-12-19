@@ -50,6 +50,10 @@ export async function purgeShopData(prisma, shop) {
     if (glbRef) await deleteModelGlb(glbRef)
   }
 
+  // FreeModelClaim is intentionally NOT deleted. It records that this shop
+  // domain already had its one free AI model (shop domain + timestamps only, no
+  // merchant or customer data), so uninstalling and reinstalling - which sends
+  // shop/redact - can't reset the free model. Abuse prevention.
   const mappings = await prisma.productMapping.deleteMany({ where: { shop } })
   const deletedAssets = await prisma.modelAsset.deleteMany({ where: { shop } })
   const sessions = await prisma.session.deleteMany({ where: { shop } })
