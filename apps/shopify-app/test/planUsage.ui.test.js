@@ -108,11 +108,18 @@ describe('aiModelsLine', () => {
 
 describe('PlanUsage on the Preview tier', () => {
   const preview = (overrides = {}) => limited({ planName: 'Preview', used: 0, limit: 1, ...overrides })
-  const renderPreview = (usage, aiModels = null, freeModelUsed = false) => renderToStaticMarkup(React.createElement(PlanUsage, { usage, aiModels, freeModelUsed }))
+  const renderPreview = (usage, aiModels = null, freeModelUsed = false, extra = {}) => renderToStaticMarkup(React.createElement(PlanUsage, { usage, aiModels, freeModelUsed, ...extra }))
 
-  it('has a plain-link fallback to the plans page next to the button', () => {
+  it('has one Choose a plan button and no separate Open plans link', () => {
     const html = renderPreview(preview())
-    expect(html).toMatch(/<a [^>]*href="[^"]*pricing_plans"[^>]*target="_top"[^>]*>Open plans<\/a>/)
+    expect(html.match(/>Choose a plan<\/s-button>/g)).toHaveLength(1)
+    expect(html).not.toContain('Open plans')
+  })
+
+  it('hides its Choose a plan button when the setup steps already show one', () => {
+    const html = renderPreview(preview(), null, false, { showPlanAction: false })
+    expect(html).toContain('Free preview')
+    expect(html).not.toContain('Choose a plan</s-button>')
   })
 
   it('shows "Free preview" and a Choose a plan action instead of a plan meter', () => {

@@ -87,15 +87,15 @@ describe('SetupSteps (unpaid, four steps)', () => {
     ...extra,
   }))
 
-  it('at the plan step shows the four-step heading, a Choose a plan control and a plain top-level link', () => {
+  it('at the plan step shows the four-step heading and a single Choose a plan button', () => {
     const html = renderUnpaid(['done', 'done', 'done', 'current'])
     expect(html).toContain('Get try-on live in 4 steps')
     expect(html).toContain('Pick a product')
     expect(html).toContain('Try it on')
     expect(html).toContain('Choose a plan to go live')
     expect(html).toMatch(/<s-button[^>]*>Choose a plan<\/s-button>/)
-    expect(html).toContain('<a href="https://admin.shopify.com/store/s/charges/ar-try-on/pricing_plans" target="_top"')
-    expect(html).toContain('Open plans</a>')
+    expect(html.match(/>Choose a plan<\/s-button>/g)).toHaveLength(1)
+    expect(html).not.toContain('Open plans')
     expect(html).not.toContain('Turn on try-on')
   })
 

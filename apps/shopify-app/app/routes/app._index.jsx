@@ -12,7 +12,7 @@ import prisma from '../db.server'
 import { aiGenerationEnabled, getAllowance } from '../generations.server'
 import { handlePhotoTryonAction, loadPhotoTryonPanel } from '../photoTryonControls.server'
 import { AddTryOnFlow, isReady as isReadyModel } from '../components/AddTryOnFlow'
-import AiModelFlow from '../components/AiModelFlow'
+import AiModelFlow, { MAX_PRODUCTS } from '../components/AiModelFlow'
 import ModelFitReview from '../components/ModelFitReview'
 import { useMarkFitReviewed } from '../components/useMarkFitReviewed'
 import ModelPicker from '../components/ModelPicker'
@@ -277,6 +277,12 @@ export function ReviewFitDialog({ mapping, themeUrl, onChooseModel }) {
 // Setup done: the usual guide. Mid-setup: the guide only for recovery states
 // the steps don't cover (the theme action duplicates step 3; 'setup' kinds
 // duplicate steps 1 and 2).
+// True while the unpaid setup's "Choose a plan to go live" step is the current
+// one: that step carries the Choose a plan button, so PlanUsage hides its own.
+export function planStepCurrent(setup) {
+  return Boolean(setup?.steps?.some((s) => s.id === 'plan' && s.state === 'current'))
+}
+
 export function showGuide(setup, guide) {
   if (setup?.done) return true
   return guide?.kind === 'recovery' && guide.action?.id !== 'theme'
@@ -399,7 +405,12 @@ export default function Workspace() {
             amber at the limit and carries its own Upgrade action, and the guide
             surfaces the limit too. Three routes to the same pricing page on one
             screen was noise, not urgency. */}
-        <PlanUsage usage={data.usage} aiModels={data.aiModels} freeModelUsed={data.freeModelUsed === true} />
+        <PlanUsage
+          usage={data.usage}
+          aiModels={data.aiModels}
+          freeModelUsed={data.freeModelUsed === true}
+          showPlanAction={!planStepCurrent(data.setup)}
+        />
         <SetupSteps
           setup={data.setup}
           embedUrl={data.embedUrl}
@@ -424,7 +435,7 @@ export default function Workspace() {
         {/* Always mounted when AI is on, so a bulk run in flight survives the
             setup steps changing underneath it. PlanUsage already shows the AI
             allowance, hence showBalance={false}. */}
-        {data.aiModels && <AiModelFlow initialAllowance={data.aiModels} showBalance={false} />}
+        {data.aiModels && <AiModelFlow initialAllowance={data.aiModels} showBalance={false} maxProducts={data.usage?.planName === 'Preview' ? 1 : MAX_PRODUCTS} />}
         <PhotoTryonCard panel={data.photoTryon} />
         {hasOperations && (
           <>

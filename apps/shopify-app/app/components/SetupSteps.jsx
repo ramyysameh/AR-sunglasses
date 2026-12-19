@@ -72,11 +72,10 @@ function UnpaidSetupSteps({ setup, pricingUrl, freeModelUsed, aiEnabled, onUploa
               <s-stack direction="block" gap="small-200">
                 <s-paragraph>Shoppers see try-on on your store once you have a plan.</s-paragraph>
                 {pricingUrl && (
-                  <s-stack direction="inline" gap="small-200" alignItems="center">
+                  <s-stack direction="inline">
                     <TopLevelAdminAction href={pricingUrl} variant="primary" accessibilityLabel="Choose a plan">
                       Choose a plan
                     </TopLevelAdminAction>
-                    <a href={pricingUrl} target="_top" style={SECONDARY_LINK}>Open plans</a>
                   </s-stack>
                 )}
               </s-stack>

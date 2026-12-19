@@ -4,14 +4,6 @@ import TopLevelAdminAction from './TopLevelAdminAction'
 // Mirrors billing.server's PREVIEW_PLAN (that module is server-only).
 const PREVIEW_PLAN = 'Preview'
 
-// Same plain-anchor fallback as SetupSteps: a raw <a target="_top"> still
-// navigates if the s-button/App Bridge path does not.
-const SECONDARY_LINK = {
-  display: 'inline-flex', alignItems: 'center', padding: '6px 12px', borderRadius: '8px',
-  border: '1px solid #8a8a8a', color: '#303030', background: '#fff', fontWeight: 550,
-  fontSize: '13px', textDecoration: 'none',
-}
-
 /**
  * How full the meter is, 0-100. Clamped at both ends: `used` can exceed `limit`
  * when a plan is downgraded while mappings already exist, and a bar wider than
@@ -43,7 +35,9 @@ export function aiModelsLine({ allowance, used, unlimited }) {
  * so the panel never reads as missing.
  * @param {{usage: {planName: string|null, used: number, limit: number, unlimited: boolean, atLimit: boolean, pricingUrl: string|null}}} props
  */
-export default function PlanUsage({ usage, aiModels = null, freeModelUsed = false }) {
+// `showPlanAction` is false while the setup steps' own "Choose a plan" step is
+// current, so the page shows one Choose a plan button, not two.
+export default function PlanUsage({ usage, aiModels = null, freeModelUsed = false, showPlanAction = true }) {
   if (!usage) return null
 
   const planName = usage.planName ?? 'No plan'
@@ -63,13 +57,10 @@ export default function PlanUsage({ usage, aiModels = null, freeModelUsed = fals
                   : 'Your first 3D model is free.'}
               </s-text>
             </s-stack>
-            {usage.pricingUrl && (
-              <s-stack direction="inline" gap="small-200" alignItems="center">
-                <TopLevelAdminAction href={usage.pricingUrl} accessibilityLabel="Choose a plan" variant="secondary">
-                  Choose a plan
-                </TopLevelAdminAction>
-                <a href={usage.pricingUrl} target="_top" style={SECONDARY_LINK}>Open plans</a>
-              </s-stack>
+            {usage.pricingUrl && showPlanAction && (
+              <TopLevelAdminAction href={usage.pricingUrl} accessibilityLabel="Choose a plan" variant="secondary">
+                Choose a plan
+              </TopLevelAdminAction>
             )}
           </div>
         </s-stack>

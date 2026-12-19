@@ -227,7 +227,9 @@ async function postForm(fields) {
   return { ok: res.ok, status: res.status, body }
 }
 
-export default function AiModelFlow({ initialAllowance, showBalance = true }) {
+// `maxProducts` is 1 for Preview (unpaid) shops: the server makes their one free
+// model from a single product, so the picker and its copy must not offer 10.
+export default function AiModelFlow({ initialAllowance, showBalance = true, maxProducts = MAX_PRODUCTS }) {
   const shopify = useAppBridge()
   const revalidator = useRevalidator()
   const [photos, setPhotos] = useState({})
@@ -349,11 +351,11 @@ export default function AiModelFlow({ initialAllowance, showBalance = true }) {
       const selection = await shopify.resourcePicker({
         type: 'product',
         action: 'select',
-        multiple: MAX_PRODUCTS,
+        multiple: maxProducts > 1 ? maxProducts : false,
         selectionIds: picked.map((p) => ({ id: p.id })),
       })
       if (!selection) return
-      const ids = selection.slice(0, MAX_PRODUCTS).map((item) => item.id)
+      const ids = selection.slice(0, maxProducts).map((item) => item.id)
       // Keep ticks the merchant already changed; look up only new products.
       const wanted = ids.filter((id) => !picked.some((p) => p.id === id))
       const settled = await Promise.allSettled(wanted.map(async (id) => {
@@ -453,6 +455,7 @@ export default function AiModelFlow({ initialAllowance, showBalance = true }) {
             <AiProductSource
               picked={picked}
               disabled={busy}
+              maxProducts={maxProducts}
               onChoose={chooseProducts}
               onToggle={(productId, imageId) => setPicked((current) => current.map((p) => (
                 p.id === productId ? { ...p, selected: toggleImage(p.selected, imageId) } : p

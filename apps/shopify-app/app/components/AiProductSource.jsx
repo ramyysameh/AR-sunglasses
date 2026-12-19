@@ -104,14 +104,18 @@ function ProductRow({ product, disabled, onToggle, onRemove }) {
 // with its photos as keyboard-accessible toggles. State and requests live in
 // AiModelFlow. Native <button>s, because React 18 drops onChange/custom events
 // on s-* elements but onClick on a native button works.
-export default function AiProductSource({ picked, disabled, onChoose, onToggle, onRemove }) {
+export function productLimitLine(maxProducts) {
+  return maxProducts === 1 ? 'One product on the free preview.' : `Up to ${maxProducts} products at a time.`
+}
+
+export default function AiProductSource({ picked, disabled, onChoose, onToggle, onRemove, maxProducts = 10 }) {
   return (
     <s-stack direction="block" gap="base">
       <s-stack direction="inline" gap="small-200" alignItems="center">
         <s-button variant={picked.length ? 'secondary' : 'primary'} disabled={disabled} onClick={onChoose}>
           {picked.length ? 'Change products' : 'Choose products'}
         </s-button>
-        <s-text color="subdued">Up to 10 products at a time.</s-text>
+        <s-text color="subdued">{productLimitLine(maxProducts)}</s-text>
       </s-stack>
       {picked.length > 0 && (
         <s-text color="subdued">

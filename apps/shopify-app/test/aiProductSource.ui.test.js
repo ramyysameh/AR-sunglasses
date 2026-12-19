@@ -1,7 +1,7 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import AiProductSource from '../app/components/AiProductSource.jsx'
+import AiProductSource, { productLimitLine } from '../app/components/AiProductSource.jsx'
 
 global.React = React
 
@@ -11,8 +11,8 @@ const product = (id, n, selected) => ({
   images: Array.from({ length: n }, (_, i) => ({ id: `${id}-${i}`, thumbnailUrl: `https://cdn/${id}${i}.jpg`, altText: '' })),
   selected,
 })
-const render = (picked) => renderToStaticMarkup(React.createElement(AiProductSource, {
-  picked, disabled: false, onChoose: () => {}, onToggle: () => {}, onRemove: () => {},
+const render = (picked, extra = {}) => renderToStaticMarkup(React.createElement(AiProductSource, {
+  picked, disabled: false, onChoose: () => {}, onToggle: () => {}, onRemove: () => {}, ...extra,
 }))
 
 describe('AiProductSource', () => {
@@ -39,5 +39,18 @@ describe('AiProductSource', () => {
     const html = render([product('A', 3, ['A-0'])])
     expect(html).toContain('aria-label="Product A photo 1"')
     expect(html).toContain('aria-label="Product A photo 3"')
+  })
+})
+
+describe('product limit line', () => {
+  it('says up to 10 products on a paid plan', () => {
+    expect(render([])).toContain('Up to 10 products at a time.')
+    expect(productLimitLine(10)).toBe('Up to 10 products at a time.')
+  })
+
+  it('says one product on the free preview, never 10', () => {
+    const html = render([], { maxProducts: 1 })
+    expect(html).toContain('One product on the free preview.')
+    expect(html).not.toContain('10 products')
   })
 })

@@ -541,3 +541,14 @@ describe('Workspace route composition', () => {
     expect(filters.props.query).toBe('Pelmo')
   })
 })
+
+describe('planStepCurrent', () => {
+  it('is true only while the unpaid "Choose a plan" step is current', async () => {
+    const { planStepCurrent } = await import('../app/routes/app._index.jsx')
+    const steps = (states) => ({ steps: ['pick', 'create', 'try', 'plan'].map((id, i) => ({ id, state: states[i] })) })
+    expect(planStepCurrent(steps(['done', 'done', 'done', 'current']))).toBe(true)
+    expect(planStepCurrent(steps(['done', 'current', 'upcoming', 'upcoming']))).toBe(false)
+    expect(planStepCurrent({ steps: [{ id: 'create', state: 'current' }] })).toBe(false)
+    expect(planStepCurrent(undefined)).toBe(false)
+  })
+})
