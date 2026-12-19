@@ -452,9 +452,11 @@ export default function Workspace() {
                 onReviewFit={openReviewFit}
                 onRemove={openRemove}
                 onChooseVariants={chooseVariants}
+                paid={data.paid !== false}
                 renderFilters={(slot) => (
                   <WorkspaceFilters
                     slot={slot}
+                    paid={data.paid !== false}
                     counts={data.counts}
                     status={status}
                     query={query}

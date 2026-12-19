@@ -6,6 +6,10 @@ export const FILTERS = [
   { id: 'needs-attention', label: 'Needs attention', countKey: 'needsAttention' },
 ]
 
+export function filterLabel(filter, paid = true) {
+  return !paid && filter.id === 'live' ? 'Preview only' : filter.label
+}
+
 // The table's filter bar: search plus a status select, both native Polaris
 // fields. This replaced three hand-built <button> "cards" with their own
 // colors and focus styles. Polaris web components have no tabs or pressed
@@ -22,6 +26,9 @@ export default function WorkspaceFilters({
   onStatusChange,
   onQueryChange,
   slot,
+  // Unpaid shops are not live on the storefront: their "live" rows read
+  // "Preview only" in the table, so the filter uses the same words.
+  paid = true,
 }) {
   return (
     <s-grid
@@ -49,7 +56,7 @@ export default function WorkspaceFilters({
           // Spread, not selected={false}: React 18 writes booleans on custom
           // elements as attribute strings, and selected="false" still selects.
           <s-option key={filter.id} value={filter.id} {...(status === filter.id ? { selected: true } : {})}>
-            {`${filter.label} (${counts[filter.countKey] ?? 0})`}
+            {`${filterLabel(filter, paid)} (${counts[filter.countKey] ?? 0})`}
           </s-option>
         ))}
       </s-select>

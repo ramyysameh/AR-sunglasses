@@ -3,10 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import WorkspaceGuide from '../app/components/WorkspaceGuide.jsx'
-import WorkspaceFilters from '../app/components/WorkspaceFilters.jsx'
+import WorkspaceFilters, { filterLabel, FILTERS } from '../app/components/WorkspaceFilters.jsx'
 import ProductOperationsList, {
   filterWorkspaceMappings,
   primaryActionFor,
+  statusDetails,
 } from '../app/components/ProductOperationsList.jsx'
 import { workspaceGuide } from '../app/workspace.server.js'
 
@@ -477,5 +478,42 @@ describe('workspace component accessibility contracts', () => {
     expect(html.match(/>Change model<\/s-button>/g)).toHaveLength(2)
     expect(html.match(/>Remove try-on<\/s-button>/g)).toHaveLength(3)
     expect(html).not.toContain('View plans</s-button>')
+  })
+})
+
+describe('unpaid (Preview) shops are not called Live', () => {
+  const liveRow = {
+    id: 'm1',
+    status: 'live',
+    product: { id: 'gid://shopify/Product/1', title: 'Round Black' },
+    modelAsset: { id: 'a1', displayName: 'Round Black' },
+  }
+  const renderList = (extra) => renderToStaticMarkup(React.createElement(ProductOperationsList, {
+    mappings: [liveRow], pricingUrl: '/plans', onPreview: vi.fn(), onChangeModel: vi.fn(), onRemove: vi.fn(), ...extra,
+  }))
+
+  it('shows Preview only instead of Live for an unpaid shop', () => {
+    const html = renderList({ paid: false })
+    expect(html).toContain('Preview only')
+    expect(html).not.toMatch(/>Live</)
+    expect(statusDetails('live', { paid: false })).toEqual({ label: 'Preview only', tone: 'info' })
+  })
+
+  it('keeps Live for a paid shop and leaves other statuses alone when unpaid', () => {
+    expect(renderList({})).toMatch(/>Live</)
+    expect(statusDetails('live')).toEqual({ label: 'Live', tone: 'success' })
+    expect(statusDetails('review-fit', { paid: false }).label).toBe('Needs fit review')
+  })
+
+  it('names the status filter Preview only for an unpaid shop', () => {
+    const live = FILTERS.find((f) => f.id === 'live')
+    expect(filterLabel(live, false)).toBe('Preview only')
+    expect(filterLabel(live, true)).toBe('Live')
+    const html = renderToStaticMarkup(React.createElement(WorkspaceFilters, {
+      counts: { all: 1, live: 1, needsAttention: 0 }, status: 'all', query: '',
+      onStatusChange: vi.fn(), onQueryChange: vi.fn(), paid: false,
+    }))
+    expect(html).toContain('Preview only (1)')
+    expect(html).not.toContain('Live (1)')
   })
 })

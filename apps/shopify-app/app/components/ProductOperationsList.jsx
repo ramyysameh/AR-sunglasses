@@ -19,6 +19,15 @@ const STATUS_DETAILS = {
 // wrong reason their try-on was not live.
 const UNKNOWN_STATUS = { label: 'Needs attention', tone: 'warning' }
 
+// An unpaid (Preview) shop's storefront hides try-on until it has a plan, so a
+// row that would read "Live" is only visible through the signed preview link.
+const PREVIEW_ONLY = { label: 'Preview only', tone: 'info' }
+
+export function statusDetails(status, { paid = true } = {}) {
+  if (!paid && status === 'live') return PREVIEW_ONLY
+  return STATUS_DETAILS[status] ?? UNKNOWN_STATUS
+}
+
 export function filterWorkspaceMappings(mappings, { status, query }) {
   const needle = query.trim().toLocaleLowerCase()
 
@@ -144,6 +153,7 @@ export default function ProductOperationsList({
   totalCount = mappings.length,
   pricingUrl,
   guidedMappingId = null,
+  paid = true,
   onPreview,
   onChangeModel,
   onReviewFit,
@@ -185,7 +195,7 @@ export default function ProductOperationsList({
       <s-table-body>
         {mappings.map((mapping) => {
           const title = mapping.product?.title ?? 'Product unavailable'
-          const status = STATUS_DETAILS[mapping.status] ?? UNKNOWN_STATUS
+          const status = statusDetails(mapping.status, { paid })
           const primaryAction = mapping.id === guidedMappingId
             ? null
             : primaryActionFor(mapping, pricingUrl)
