@@ -2,7 +2,6 @@ import { authenticate } from '../shopify.server'
 import prisma from '../db.server'
 import { finalizeUpload } from '../models.server'
 import { presignModelUpload } from '../storage.server'
-import { getActivePlanName } from '../billing.server'
 
 // Resource route (no default export) for the presigned model-upload flow.
 //
@@ -16,13 +15,11 @@ import { getActivePlanName } from '../billing.server'
 // Auth: App Bridge attaches the session token to same-origin relative fetches,
 // so authenticate.admin succeeds here just as it does for the UI route.
 export const action = async ({ request }) => {
-  const { session, admin } = await authenticate.admin(request)
+  const { session } = await authenticate.admin(request)
 
-  // Same billing gate as every other mutating path (see app.models action).
-  const activePlan = await getActivePlanName(admin, session.shop)
-  if (!activePlan) {
-    return Response.json({ error: 'No active subscription. Choose a plan to continue.' }, { status: 402 })
-  }
+  // No billing gate: unpaid shops are on the Preview tier and may upload their
+  // own GLB. An upload costs nothing until it is mapped, and mapping is capped
+  // at the plan's product limit (1 on Preview) in productActions.
 
   const form = await request.formData()
   const intent = form.get('intent')

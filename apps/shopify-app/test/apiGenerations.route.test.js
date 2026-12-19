@@ -96,11 +96,41 @@ describe('api.generations', () => {
     expect((await api.action(post({ intent: 'create' }))).status).toBe(404)
   })
 
-  it('402s without an active plan', async () => {
+  it('lets an unpaid shop in on the Preview plan (no 402)', async () => {
     h.plan = null
+    h.gen.list.mockResolvedValue([])
     const res = await api.loader(get())
+    expect(res.status).toBe(200)
+  })
+
+  it('unpaid shop can start its free model (no 402)', async () => {
+    h.plan = null
+    h.gen.create.mockResolvedValue({ id: 'g1', status: 'running' })
+    const res = await api.action(post({ intent: 'create', photoRefs: JSON.stringify(['a', 'b', 'c']) }))
+    expect(res.status).toBe(200)
+    expect(h.gen.create.mock.calls[0][1].planName).toBe('Preview')
+  })
+
+  it("unpaid shop's second set gets 402 FREE_MODEL_USED with the free-model message", async () => {
+    h.plan = null
+    h.gen.create.mockRejectedValue(tagged('FREE_MODEL_USED'))
+    const res = await api.action(post({ intent: 'create', photoRefs: JSON.stringify(['a', 'b', 'c']) }))
     expect(res.status).toBe(402)
-    expect((await res.json()).error).toMatch(/no active subscription/i)
+    const body = await res.json()
+    expect(body.code).toBe('FREE_MODEL_USED')
+    expect(body.error).toBe('Your free 3D model is used. Choose a plan to create more models.')
+  })
+
+  it('tells an unpaid shop FREE_MODEL_USED even if the guard reports ALLOWANCE_USED', async () => {
+    h.plan = null
+    h.gen.guard.mockRejectedValue(tagged('ALLOWANCE_USED'))
+    const files = [{ type: 'image/jpeg', size: 1 }, { type: 'image/png', size: 2 }, { type: 'image/webp', size: 3 }]
+    const res = await api.action(post({ intent: 'presign-photos', files: JSON.stringify(files) }))
+    expect(res.status).toBe(402)
+    const body = await res.json()
+    expect(body.code).toBe('FREE_MODEL_USED')
+    expect(body.error).toMatch(/Choose a plan/)
+    expect(body.error).not.toMatch(/Upgrade your plan/)
   })
 
   it('lists generations with the allowance', async () => {
@@ -367,6 +397,19 @@ describe('create-from-products', () => {
       { productId: 'D', code: 'DAILY_LIMIT', error: expect.any(String) },
     ])
     expect(h.deleteGlb).not.toHaveBeenCalled()
+  })
+
+  it('imports only one product for an unpaid shop, however many starts are left', async () => {
+    h.plan = null
+    h.gen.remaining = vi.fn(async () => ({ remaining: 20, code: 'WEEKLY_LIMIT' }))
+    const body = await (await api.action(post({ intent: 'create-from-products', items: items(['A', 'B', 'C']) }))).json()
+    expect(h.products.import.mock.calls.map(([a]) => a.productId)).toEqual(['A'])
+    expect(h.gen.create).toHaveBeenCalledTimes(1)
+    expect(body.results).toEqual([
+      { productId: 'A', generation: { id: 'gen-A', status: 'running' } },
+      { productId: 'B', code: 'FREE_MODEL_USED', error: 'Your free 3D model is used. Choose a plan to create more models.' },
+      { productId: 'C', code: 'FREE_MODEL_USED', error: 'Your free 3D model is used. Choose a plan to create more models.' },
+    ])
   })
 
   it('imports nothing when no starts are left', async () => {

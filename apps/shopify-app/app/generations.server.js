@@ -77,8 +77,10 @@ async function slotsInUse(prisma, shop) {
  * would be refused doesn't leave uploaded photos behind.
  * `planName` undefined skips the allowance check (internal callers only; every
  * request path passes the shop's plan).
- * On PREVIEW_PLAN (no subscription) the one free model is checked first, so an
- * unpaid shop is always told FREE_MODEL_USED rather than ALLOWANCE_USED.
+ * On PREVIEW_PLAN (no subscription) the one free model is checked first, so a
+ * new set from an unpaid shop is told FREE_MODEL_USED rather than ALLOWANCE_USED.
+ * (A retry of the free set can still reach the allowance check; the route
+ * words ALLOWANCE_USED as FREE_MODEL_USED for a Preview shop.)
  * `photoSetId` is the set a retry belongs to; without it this is a new set.
  */
 export async function assertCanStartGeneration(prisma, shop, now = new Date(), planName = undefined, { photoSetId } = {}) {

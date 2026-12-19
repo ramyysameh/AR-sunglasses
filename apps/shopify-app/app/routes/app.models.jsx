@@ -5,7 +5,7 @@ import { useAppBridge } from '@shopify/app-bridge-react'
 import { boundary } from '@shopify/shopify-app-react-router/server'
 import { authenticate } from '../shopify.server'
 import prisma from '../db.server'
-import { getActivePlanName } from '../billing.server'
+import { getAdminPlan } from '../billing.server'
 import { deleteModelGlb } from '../storage.server'
 import { markFitReviewed } from '../models.server'
 import { themeEditorUrl } from '../adminLinks.server'
@@ -52,18 +52,12 @@ export const links = () => [{ rel: 'stylesheet', href: workspaceStyles }]
 
 export const loader = async ({ request }) => {
   const { session, admin } = await authenticate.admin(request)
-  // Derived unconditionally, in both branches below: the review modal (every
-  // "Review fit" action beside a model that needs one) offers a direct
-  // theme-editor action, and a merchant on the no-plan screen must not be
-  // silently missing it if app.jsx's gate is ever bypassed or this route is
-  // reached mid-downgrade.
+  // The review modal (every "Review fit" action beside a model that needs one)
+  // offers a direct theme-editor action.
   const themeUrl = themeEditorUrl(session.shop)
-  // app.jsx owns the no-subscription screen; this loader must NOT redirect
-  // (App Store rejection Ref 127328).
-  const activePlan = await getActivePlanName(admin, session.shop)
-  if (!activePlan) {
-    return { assets: [], themeUrl, atLimit: false, pricingUrl: null, aiEnabled: false }
-  }
+  // Unpaid shops load normally on the Preview tier. This loader must NOT
+  // redirect (App Store rejection Ref 127328).
+  const { planName } = await getAdminPlan(admin, session.shop)
   const [assets, used] = await Promise.all([
     prisma.modelAsset.findMany({
       where: { shop: session.shop },
@@ -75,7 +69,7 @@ export const loader = async ({ request }) => {
   // Same limit the Workspace enforces: at the limit, "Add try-on" here would
   // open a flow whose publish can only fail, so the page offers the upgrade.
   // The plan meter itself is shown on the Workspace only.
-  const usage = planUsage({ planName: activePlan, used, shop: session.shop })
+  const usage = planUsage({ planName, used, shop: session.shop })
   return {
     aiEnabled: aiGenerationEnabled(session.shop),
     atLimit: usage.atLimit,
@@ -91,10 +85,8 @@ export const loader = async ({ request }) => {
 
 export const action = async ({ request }) => {
   const { session, admin } = await authenticate.admin(request)
-  const activePlan = await getActivePlanName(admin, session.shop)
-  if (!activePlan) {
-    return { error: 'No active subscription. Choose a plan to continue.' }
-  }
+  // No billing gate: unpaid shops are on the Preview tier and may manage the
+  // models they have.
   const form = await request.formData()
   const intent = form.get('intent')
 

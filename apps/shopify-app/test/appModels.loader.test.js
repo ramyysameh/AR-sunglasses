@@ -96,19 +96,16 @@ describe('app.models loader themeUrl', () => {
     expect(url.searchParams.get('addAppBlockId')).toMatch(/\/tryon_button$/)
   })
 
-  it('returns the same theme editor URL on the unsubscribed branch, even though a model asset exists for the shop', async () => {
+  it('loads the real assets and the theme editor URL for an unsubscribed (Preview) shop', async () => {
     subscriptionState.active = false
-    // Seeded so an empty result here can only come from the unsubscribed
-    // short-circuit actually running, not from a coincidentally-unseeded
-    // beforeEach producing the same []. Without this, "assets equals []"
-    // would be true for the wrong reason too.
-    await prisma.modelAsset.create({
+    const asset = await prisma.modelAsset.create({
       data: { shop, storageRef: `${tag}/themeurl-unsub.glb`, fitMetadata: { version: 'eyewear-v1' }, status: 'ready' },
     })
 
     const result = await loader({ request: new Request('https://x/app/models') })
 
-    expect(result.assets).toEqual([])
+    // No short-circuit any more: an unpaid shop sees the models it has.
+    expect(result.assets.map((x) => x.id)).toEqual([asset.id])
     expect(typeof result.themeUrl).toBe('string')
     const url = new URL(result.themeUrl)
     // Same host change as the subscribed branch above.

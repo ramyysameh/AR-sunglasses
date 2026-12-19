@@ -1,7 +1,7 @@
 import QRCode from 'qrcode'
 import prisma from './db.server.js'
 import { themeEditorUrl, embedActivationUrl, previewUrl } from './adminLinks.server.js'
-import { getActivePlanName } from './billing.server.js'
+import { getAdminPlan, pricingUrlFor } from './billing.server.js'
 import { listMappings } from './models.server.js'
 import { planUsage } from './planUsage.server.js'
 import { fetchProductsByIds } from './products.server.js'
@@ -19,26 +19,9 @@ import {
 // re-exported so existing server imports keep working.
 export { normalizeWorkspaceStatus, setupSteps, sortWorkspaceMappings, workspaceCounts, workspaceGuide }
 
-export function emptyWorkspace(shop) {
-  const assets = []
-  const mappings = []
-  const usage = planUsage({ planName: null, used: 0, shop })
-  return {
-    assets,
-    mappings,
-    counts: workspaceCounts(mappings),
-    usage,
-    guide: workspaceGuide({ assets, mappings, usage }),
-    themeUrl: themeEditorUrl(shop),
-    setup: setupSteps({ assets, mappings, storeLive: false }),
-    embedUrl: embedActivationUrl(shop),
-    storefrontUrl: `https://${shop}`,
-  }
-}
-
 export async function loadWorkspace({ admin, shop, engineUrl }) {
-  const activePlan = await getActivePlanName(admin, shop)
-  if (!activePlan) return emptyWorkspace(shop)
+  // Unpaid shops get the full workspace on the Preview tier (one product).
+  const { planName, paid } = await getAdminPlan(admin, shop)
 
   const [rawMappings, assets] = await Promise.all([
     listMappings(prisma, shop),
@@ -91,7 +74,7 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
   }))
 
   const mappings = sortWorkspaceMappings(enriched)
-  const usage = planUsage({ planName: activePlan, used: mappings.length, shop })
+  const usage = planUsage({ planName, used: mappings.length, shop })
   const handle = rawMappings.find((mapping) => mapping.productHandle)?.productHandle
     ?? enriched.find((mapping) => mapping.product?.handle)?.product.handle
   const storefrontUrl = handle ? `https://${shop}/products/${handle}` : `https://${shop}`
@@ -106,5 +89,7 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
     setup: setupSteps({ assets, mappings, storeLive }),
     embedUrl,
     storefrontUrl,
+    paid,
+    pricingUrl: pricingUrlFor(shop),
   }
 }

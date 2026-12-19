@@ -2,7 +2,7 @@ import prisma from './db.server'
 import { mapProductToModel, markFitReviewed } from './models.server'
 import { publishMapping, unpublishMapping } from './tryonMetafield.server'
 import { deleteMappingWithRecovery } from './productMappingRecovery.server'
-import { getActivePlanName, planLimit } from './billing.server'
+import { getAdminPlan, planLimit } from './billing.server'
 import { resolveVariantScope } from './productVariants.server'
 import { parseVariantIdsField } from './variantScope'
 
@@ -20,10 +20,8 @@ async function variantScopeFromForm(admin, form, productId) {
 }
 
 export async function handleProductAction({ request, admin, shop }) {
-  const activePlan = await getActivePlanName(admin, shop)
-  if (!activePlan) {
-    return { error: 'No active subscription. Choose a plan to continue.' }
-  }
+  // Unpaid shops run on the Preview tier (one product), not a dead end.
+  const { planName } = await getAdminPlan(admin, shop)
   const form = await request.formData()
   const intent = form.get('intent')
 
@@ -42,7 +40,7 @@ export async function handleProductAction({ request, admin, shop }) {
       where: { shop_productId: { shop, productId } },
     })
     if (!existing) {
-      const limit = planLimit(activePlan)
+      const limit = planLimit(planName)
       const count = await prisma.productMapping.count({ where: { shop } })
       if (count >= limit) {
         return { error: "You've reached your plan's product limit. Upgrade to add try-on to more products." }

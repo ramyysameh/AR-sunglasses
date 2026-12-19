@@ -78,9 +78,13 @@ describe('unmap action', () => {
     expect(await prisma.productMapping.count({ where: { shop, productId } })).toBe(1)
   })
 
-  it('is blocked without an active subscription', async () => {
+  it('works without a subscription (Preview tier)', async () => {
     hoisted.plan = null
-    const res = await unmap(`gid://shopify/Product/${tag}-b`)
-    expect(res.error).toMatch(/no active subscription/i)
+    const asset = await prisma.modelAsset.create({ data: { shop, storageRef: `${tag}/b.glb`, fitMetadata: {} } })
+    const productId = `gid://shopify/Product/${tag}-b`
+    await prisma.productMapping.create({ data: { shop, productId, modelAssetId: asset.id } })
+    const res = await unmap(productId)
+    expect(res.error).toBeUndefined()
+    expect(res.unmapped).toBe(true)
   })
 })

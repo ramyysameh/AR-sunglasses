@@ -96,18 +96,16 @@ describe('map action tier limit', () => {
     expect(res.mapped).toBe(true)
   })
 
-  // Regression: the map action used to only check the plan inside the
-  // NEW-product branch, so a shop with no subscription at all could still
-  // remap an already-mapped product for free. The guard must fire first,
-  // for every intent, before the existing/new-mapping split.
-  it('blocks even a RE-map when there is no active subscription', async () => {
+  // No subscription is the Preview tier: ONE product, and re-mapping the one
+  // it already has is not a new product.
+  it('lets an unpaid shop map one product, re-map it, but not add a second', async () => {
     hoisted.plan = null
     const assetId = await seedAsset()
-    await prisma.productMapping.create({
-      data: { shop, productId: `gid://shopify/Product/${tag}-existing`, modelAssetId: assetId },
-    })
-    const res = await map(`gid://shopify/Product/${tag}-existing`, assetId)
-    expect(res.error).toMatch(/no active subscription/i)
+    const first = `gid://shopify/Product/${tag}-existing`
+    expect((await map(first, assetId)).mapped).toBe(true)
+    expect((await map(first, assetId)).mapped).toBe(true)
+    const second = await map(`gid://shopify/Product/${tag}-second`, assetId)
+    expect(second.error).toMatch(/product limit/i)
   })
 })
 
@@ -120,17 +118,17 @@ describe('products loader subscription gate', () => {
     expect(hoisted.billingLookups).toBe(1)
   })
 
-  it('does NOT redirect and returns empty data when there is no active subscription', async () => {
+  it('does NOT redirect, and loads the workspace on the Preview tier, when there is no active subscription', async () => {
     hoisted.plan = null
     // Throwing redirect('/app') here looped forever (/app/products -> /app ->
     // /app...), rendering a dead, control-less page (App Store rejection Ref
-    // 127328). The app.jsx layout owns the no-subscription screen, so this
-    // loader must resolve without a redirect and do no gated DB work.
-    const findAssets = vi.spyOn(prisma.modelAsset, 'findMany')
+    // 127328). An unpaid shop now gets its real workspace on the Preview tier.
     const result = await loader({ request: new Request('https://x/app') })
-    expect(result.assets).toEqual([])
-    expect(result.mappings).toEqual([])
+    expect(result).toHaveProperty('assets')
+    expect(result).toHaveProperty('mappings')
+    expect(result.paid).toBe(false)
+    expect(result.usage).toMatchObject({ planName: 'Preview', limit: 1 })
+    expect(typeof result.pricingUrl).toBe('string')
     expect(hoisted.billingLookups).toBe(1)
-    expect(findAssets).not.toHaveBeenCalled()
   })
 })

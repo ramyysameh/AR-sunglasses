@@ -52,11 +52,11 @@ describe('api.model-upload resource route', () => {
     expect(body.uploaded.status).toBe('pass')
   })
 
-  it('is blocked without an active subscription (402 JSON)', async () => {
+  it('unpaid shop can presign an upload', async () => {
     hoisted.plan = null
     const res = await action({ request: req({ intent: 'upload-presign' }) })
-    expect(res.status).toBe(402)
-    expect((await res.json()).error).toMatch(/no active subscription/i)
+    expect(res.status).toBe(200)
+    expect((await res.json()).uploadUrl).toBe('https://bucket.example/put')
   })
 
   it('unknown intent returns a 400 JSON error', async () => {

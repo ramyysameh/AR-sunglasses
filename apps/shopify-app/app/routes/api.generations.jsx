@@ -1,6 +1,6 @@
 import { authenticate } from '../shopify.server'
 import prisma from '../db.server'
-import { getActivePlanName } from '../billing.server'
+import { getAdminPlan, PREVIEW_PLAN } from '../billing.server'
 import { presignPhotoUpload, deleteModelGlb } from '../storage.server'
 import {
   aiGenerationEnabled,
@@ -112,23 +112,32 @@ async function generateFromProduct({ admin, shop, shopGid, planName, productId, 
   return createFromImported({ shop, shopGid, planName, imported })
 }
 
-function failureResult(productId, error) {
-  const known = STATUS_BY_CODE[error?.code]
+// An unpaid (Preview) shop has no plan allowance to "upgrade": when its start is
+// refused for the allowance, what it needs to hear is that its one free model
+// is used. Every other code, and every paid plan, passes through unchanged.
+function codeForPlan(code, planName) {
+  return planName === PREVIEW_PLAN && code === 'ALLOWANCE_USED' ? 'FREE_MODEL_USED' : code
+}
+
+function failureResult(productId, error, planName) {
+  const code = codeForPlan(error?.code, planName)
+  const known = STATUS_BY_CODE[code]
   if (!known) console.error('AI bulk generation item failed', productId, error)
   return {
     productId,
-    code: known ? error.code : 'UNKNOWN',
-    error: known ? MESSAGES[error.code] : 'Something went wrong. Try again.',
+    code: known ? code : 'UNKNOWN',
+    error: known ? MESSAGES[code] : 'Something went wrong. Try again.',
   }
 }
 
-function errorResponse(error) {
-  const status = STATUS_BY_CODE[error?.code]
+function errorResponse(error, planName) {
+  const code = codeForPlan(error?.code, planName)
+  const status = STATUS_BY_CODE[code]
   if (!status) {
     console.error('AI generation request failed', error)
     return Response.json({ error: 'Something went wrong. Try again.' }, { status: 500 })
   }
-  return Response.json({ error: MESSAGES[error.code], code: error.code }, { status })
+  return Response.json({ error: MESSAGES[code], code }, { status })
 }
 
 function parseJson(value) {
@@ -144,10 +153,8 @@ async function requestContext(request) {
   if (!aiGenerationEnabled(session.shop)) {
     return { response: Response.json({ error: 'Not found.' }, { status: 404 }) }
   }
-  const planName = await getActivePlanName(admin, session.shop)
-  if (!planName) {
-    return { response: Response.json({ error: 'No active subscription. Choose a plan to continue.' }, { status: 402 }) }
-  }
+  // No subscription is the Preview tier (one free model), not a refusal.
+  const { planName } = await getAdminPlan(admin, session.shop)
   return { shop: session.shop, admin, planName }
 }
 
@@ -244,7 +251,13 @@ export const action = async ({ request }) => {
       // Only as many products as the daily and weekly caps still allow are
       // imported at all, so an over-limit request doesn't copy photos it would
       // only delete again.
-      const { remaining, code: capCode } = await remainingStarts(prisma, shop)
+      let { remaining, code: capCode } = await remainingStarts(prisma, shop)
+      // A Preview shop has one free model: import one product's photos, not
+      // photos it would only throw away. The rest are told why.
+      if (planName === PREVIEW_PLAN && remaining > 1) {
+        remaining = 1
+        capCode = 'FREE_MODEL_USED'
+      }
       const imports = await Promise.allSettled(
         items.map((item, i) => (i < remaining
           ? importProductPhotos({ admin, shop, productId: ids[i], imageIds: item?.imageIds })
@@ -260,7 +273,7 @@ export const action = async ({ request }) => {
           continue
         }
         if (settled.status === 'rejected') {
-          results.push(failureResult(productId, settled.reason))
+          results.push(failureResult(productId, settled.reason, planName))
           continue
         }
         const imported = settled.value
@@ -273,8 +286,9 @@ export const action = async ({ request }) => {
           const generation = await createFromImported({ shop, shopGid, planName, imported })
           results.push({ productId, generation: toClientGeneration(generation) })
         } catch (error) {
-          if (START_LIMIT_CODES.has(error?.code)) limitHit = error.code
-          results.push(failureResult(productId, error))
+          const code = codeForPlan(error?.code, planName)
+          if (START_LIMIT_CODES.has(code)) limitHit = code
+          results.push(failureResult(productId, error, planName))
         }
       }
       return Response.json({ results })
@@ -306,6 +320,6 @@ export const action = async ({ request }) => {
 
     return Response.json({ error: 'Unknown action.' }, { status: 400 })
   } catch (error) {
-    return errorResponse(error)
+    return errorResponse(error, planName)
   }
 }
