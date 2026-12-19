@@ -65,3 +65,54 @@ describe('SetupSteps', () => {
     expect(html).not.toContain('Upload a .glb model')
   })
 })
+
+describe('SetupSteps (unpaid, four steps)', () => {
+  const unpaidSteps = (states) => ({
+    done: false,
+    steps: [
+      { id: 'pick', title: 'Pick a product', state: states[0] },
+      { id: 'create', title: 'Create its 3D model (free)', state: states[1] },
+      { id: 'try', title: 'Try it on', state: states[2] },
+      { id: 'plan', title: 'Choose a plan to go live', state: states[3] },
+    ],
+  })
+  const renderUnpaid = (states, extra = {}) => renderToStaticMarkup(React.createElement(SetupSteps, {
+    setup: unpaidSteps(states),
+    embedUrl: 'https://s.myshopify.com/admin/themes/current/editor?context=apps',
+    storefrontUrl: 'https://s.myshopify.com/products/aviator',
+    pricingUrl: 'https://admin.shopify.com/store/s/charges/ar-try-on/pricing_plans',
+    aiEnabled: true,
+    onUploadModel: () => {},
+    onCheckAgain: () => {},
+    ...extra,
+  }))
+
+  it('at the plan step shows the four-step heading, a Choose a plan control and a plain top-level link', () => {
+    const html = renderUnpaid(['done', 'done', 'done', 'current'])
+    expect(html).toContain('Get try-on live in 4 steps')
+    expect(html).toContain('Pick a product')
+    expect(html).toContain('Try it on')
+    expect(html).toContain('Choose a plan to go live')
+    expect(html).toMatch(/<s-button[^>]*>Choose a plan<\/s-button>/)
+    expect(html).toContain('<a href="https://admin.shopify.com/store/s/charges/ar-try-on/pricing_plans" target="_top"')
+    expect(html).toContain('Open plans</a>')
+    expect(html).not.toContain('Turn on try-on')
+  })
+
+  it('at the create step says the first model is free', () => {
+    const html = renderUnpaid(['done', 'current', 'upcoming', 'upcoming'])
+    expect(html).toContain('Your first 3D model is free')
+    expect(html).toContain('Use Create with AI below')
+    expect(html).not.toContain('Open plans')
+  })
+
+  it('at the pick step also says the first model is free', () => {
+    expect(renderUnpaid(['current', 'upcoming', 'upcoming', 'upcoming'])).toContain('Your first 3D model is free')
+  })
+
+  it('omits the plan controls when there is no pricing URL', () => {
+    const html = renderUnpaid(['done', 'done', 'done', 'current'], { pricingUrl: null })
+    expect(html).not.toContain('Open plans')
+    expect(html).not.toMatch(/>Choose a plan<\/s-button>/)
+  })
+})

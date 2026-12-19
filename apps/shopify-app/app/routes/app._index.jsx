@@ -328,6 +328,7 @@ export default function Workspace() {
   const addTryOnFocusController = addTryOnFocusControllerRef.current
   const visibleMappings = filterWorkspaceMappings(data.mappings, { status, query })
   const hasOperations = data.mappings.length > 0
+  const unpaidPreviewMapping = data.paid === false && !data.setup?.done ? data.mappings[0] ?? null : null
   const guideAction = data.guide.action
   // Every mapping's themeUrl is now the same store-wide embed link, so the
   // guided row is identified by the id the guide carries, not by its URL.
@@ -403,10 +404,18 @@ export default function Workspace() {
           setup={data.setup}
           embedUrl={data.embedUrl}
           storefrontUrl={data.storefrontUrl}
+          pricingUrl={data.pricingUrl ?? data.usage?.pricingUrl ?? null}
           aiEnabled={Boolean(data.aiModels)}
           onUploadModel={openAddTryOn}
           onCheckAgain={() => { checkEmbed(); refreshWorkspace() }}
         />
+        {unpaidPreviewMapping && (
+          // Unpaid shops cannot go live yet, but the signed preview link works:
+          // the QR is how they try their free model on before choosing a plan.
+          <s-section heading="Try it on your phone">
+            <PreviewPanel mapping={unpaidPreviewMapping} />
+          </s-section>
+        )}
         {embedOff && (
           <EmbedOffBanner embedUrl={data.embedUrl} onCheckAgain={() => { checkEmbed(); refreshWorkspace() }} />
         )}

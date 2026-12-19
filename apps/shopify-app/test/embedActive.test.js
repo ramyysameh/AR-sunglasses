@@ -100,3 +100,41 @@ describe('EmbedOffBanner', () => {
     expect(html).toContain('Check again')
   })
 })
+
+describe('unpaid shops (try before plan)', () => {
+  const usage = { atLimit: false, pricingUrl: 'https://admin.shopify.com/pricing' }
+  const assets = [{ id: 'a1', status: 'ready' }]
+  const mappings = [{ id: 'm1', status: 'add-to-theme', themeUrl: 'https://embed', product: { title: 'Aviator' } }]
+
+  it('guide offers a plan once a mapping exists and the shop is unpaid', () => {
+    expect(workspaceGuide({ assets, mappings, usage, paid: false })).toEqual({
+      kind: 'setup',
+      title: 'Choose a plan to go live',
+      detail: 'Shoppers see try-on once you have a plan.',
+      action: { id: 'plans', href: usage.pricingUrl, label: 'Choose a plan' },
+    })
+  })
+
+  it('guide is unchanged for unpaid shops with no mapping and for paid shops', () => {
+    expect(workspaceGuide({ assets, mappings: [], usage, paid: false }).action.id).toBe('add-try-on')
+    expect(workspaceGuide({ assets, mappings, usage, paid: true }).action.id).toBe('theme')
+    expect(workspaceGuide({ assets, mappings, usage }).action.id).toBe('theme')
+  })
+
+  it('switching the embed on does not complete setup for an unpaid shop', () => {
+    const loader = {
+      assets,
+      mappings,
+      usage,
+      paid: false,
+      counts: workspaceCounts(mappings),
+      guide: workspaceGuide({ assets, mappings, usage, paid: false }),
+      setup: setupSteps({ assets, mappings, storeLive: false, paid: false }),
+    }
+    const next = withEmbedActive(loader, true)
+    expect(next.setup.done).toBe(false)
+    expect(next.setup.steps.map((s) => s.id)).toEqual(['pick', 'create', 'try', 'plan'])
+    expect(next.setup.steps[3].state).toBe('current')
+    expect(next.guide.action.id).toBe('plans')
+  })
+})

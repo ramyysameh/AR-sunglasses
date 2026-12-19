@@ -8,7 +8,8 @@ const isReadyAsset = (asset) => Boolean(asset.fitReviewedAt) || String(asset.sta
  * The three setup steps on the home page: create models, save one (which maps
  * it to its product), switch try-on on in the store. Each is done/current/upcoming.
  */
-export function setupSteps({ assets, mappings, storeLive }) {
+export function setupSteps({ assets, mappings, storeLive, paid = true }) {
+  if (!paid) return unpaidSetupSteps({ assets, mappings })
   // A mapped product proves a model was created, even if that model is no longer
   // listed as ready (existing merchants), so it counts for step one too.
   const done = [assets.some(isReadyAsset) || mappings.length > 0, mappings.length > 0, storeLive]
@@ -20,6 +21,32 @@ export function setupSteps({ assets, mappings, storeLive }) {
   ]
   return {
     done: current === -1,
+    steps: titles.map(([id, title], i) => ({
+      id,
+      title,
+      state: done[i] ? 'done' : i === current ? 'current' : 'upcoming',
+    })),
+  }
+}
+
+/**
+ * An unpaid shop's four steps. The product is picked inside Create with AI, so
+ * "pick" and "create" usually complete together; "try" completes once a model
+ * is mapped to a product; "plan" is never done while the shop is unpaid (going
+ * live needs a plan, whatever the theme embed says).
+ */
+function unpaidSetupSteps({ assets, mappings }) {
+  const mapped = mappings.length > 0
+  const done = [assets.length > 0 || mapped, assets.some(isReadyAsset) || mapped, mapped, false]
+  const current = done.indexOf(false)
+  const titles = [
+    ['pick', 'Pick a product'],
+    ['create', 'Create its 3D model (free)'],
+    ['try', 'Try it on'],
+    ['plan', 'Choose a plan to go live'],
+  ]
+  return {
+    done: false,
     steps: titles.map(([id, title], i) => ({
       id,
       title,
@@ -55,7 +82,7 @@ export function sortWorkspaceMappings(mappings) {
   return [...mappings].sort((a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status])
 }
 
-export function workspaceGuide({ assets, mappings, usage }) {
+export function workspaceGuide({ assets, mappings, usage, paid = true }) {
   if (!assets.length) {
     return {
       kind: 'setup',
@@ -88,6 +115,16 @@ export function workspaceGuide({ assets, mappings, usage }) {
       title: 'Review how a model fits',
       detail: review.product?.title,
       action: { id: 'review-fit', mappingId: review.id, label: 'Review fit' },
+    }
+  }
+  // Unpaid and already mapped: the one thing left is a plan, and "turn on
+  // try-on" would send an unpaid shop to a dead end (shoppers see nothing).
+  if (!paid) {
+    return {
+      kind: 'setup',
+      title: 'Choose a plan to go live',
+      detail: 'Shoppers see try-on once you have a plan.',
+      action: { id: 'plans', href: usage.pricingUrl, label: 'Choose a plan' },
     }
   }
   const theme = mappings.find((mapping) => mapping.status === 'add-to-theme')
@@ -159,8 +196,8 @@ export function withEmbedActive(data, embedActive) {
     ...data,
     mappings,
     counts: workspaceCounts(mappings),
-    guide: workspaceGuide({ assets: data.assets, mappings, usage: data.usage }),
-    setup: setupSteps({ assets: data.assets, mappings, storeLive: true }),
+    guide: workspaceGuide({ assets: data.assets, mappings, usage: data.usage, paid: data.paid !== false }),
+    setup: setupSteps({ assets: data.assets, mappings, storeLive: true, paid: data.paid !== false }),
   }
 }
 

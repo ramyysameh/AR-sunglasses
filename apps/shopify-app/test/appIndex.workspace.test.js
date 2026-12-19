@@ -11,6 +11,7 @@ import AiModelFlow from '../app/components/AiModelFlow.jsx'
 import SetupSteps from '../app/components/SetupSteps.jsx'
 import ModelFitReview from '../app/components/ModelFitReview.jsx'
 import EmbedOffBanner from '../app/components/EmbedOffBanner.jsx'
+import PreviewPanel from '../app/components/PreviewPanel.jsx'
 
 const harness = vi.hoisted(() => ({
   data: null,
@@ -175,6 +176,42 @@ describe('Workspace route composition', () => {
     const done = render(baseData())
     expect(findComponent(done, WorkspaceGuide)).toBeDefined()
     expect(findComponent(done, SetupSteps).props.aiEnabled).toBe(false)
+  })
+
+  it('shows the phone preview (QR) for the mapped product while an unpaid shop is on the plan step', () => {
+    const mapping = {
+      id: 'm1',
+      productId: 'gid://shopify/Product/1',
+      status: 'add-to-theme',
+      product: { title: 'Lumen' },
+      modelAsset: readyAsset,
+      previewUrl: 'https://engine.test/tryon/index.html?token=t',
+      qr: 'data:image/png;base64,AAA',
+    }
+    const setup = {
+      done: false,
+      steps: [
+        { id: 'pick', title: 'Pick a product', state: 'done' },
+        { id: 'create', title: 'Create its 3D model (free)', state: 'done' },
+        { id: 'try', title: 'Try it on', state: 'done' },
+        { id: 'plan', title: 'Choose a plan to go live', state: 'current' },
+      ],
+    }
+    const unpaid = render(baseData({
+      paid: false,
+      pricingUrl: 'https://admin.shopify.com/pricing',
+      mappings: [mapping],
+      counts: { all: 1, live: 0, needsAttention: 1 },
+      setup,
+    }))
+    const panel = findComponent(unpaid, PreviewPanel)
+    expect(panel.props.mapping).toBe(mapping)
+    const steps = findComponent(unpaid, SetupSteps)
+    expect(steps.props.pricingUrl).toBe('https://admin.shopify.com/pricing')
+
+    // Paid shops, and unpaid shops with nothing mapped yet, do not get it.
+    expect(findComponent(render(baseData({ mappings: [mapping], counts: { all: 1, live: 0, needsAttention: 1 } })), PreviewPanel)).toBeUndefined()
+    expect(findComponent(render(baseData({ paid: false, setup })), PreviewPanel)).toBeUndefined()
   })
 
   it('keeps Create with AI mounted while setup is in progress and after it is done', () => {

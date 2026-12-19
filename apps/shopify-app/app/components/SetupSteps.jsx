@@ -32,14 +32,66 @@ function StepHeader({ index, step }) {
   )
 }
 
+// The plain anchor beside the plans button: App Bridge only intercepts
+// navigation from Polaris s-* components, so a target="_top" anchor is the
+// break-out that still works if the button misbehaves (see app.jsx's note).
+function UnpaidSetupSteps({ setup, pricingUrl, aiEnabled, onUploadModel }) {
+  const byId = Object.fromEntries(setup.steps.map((step) => [step.id, step]))
+  const makingModel = byId.pick.state === 'current' || byId.create.state === 'current'
+  return (
+    <s-section heading="Get try-on live in 4 steps">
+      <s-stack direction="block" gap="base">
+        {setup.steps.map((step, index) => (
+          <s-stack key={step.id} direction="block" gap="small-200">
+            <StepHeader index={index} step={step} />
+            {step.id === 'create' && makingModel && (
+              <s-stack direction="block" gap="small-200">
+                <s-paragraph>
+                  Your first 3D model is free.{' '}
+                  {aiEnabled
+                    ? 'Use Create with AI below to build it from your product photos.'
+                    : 'Upload a 3D model of your frame to get started.'}
+                </s-paragraph>
+                <s-stack direction="inline">
+                  <s-button variant={aiEnabled ? 'tertiary' : 'primary'} onClick={onUploadModel}>Upload a .glb model</s-button>
+                </s-stack>
+              </s-stack>
+            )}
+            {step.id === 'try' && step.state === 'current' && (
+              <s-paragraph>Scan the QR code with your phone to try your model on.</s-paragraph>
+            )}
+            {step.id === 'plan' && step.state === 'current' && (
+              <s-stack direction="block" gap="small-200">
+                <s-paragraph>Shoppers see try-on on your store once you have a plan.</s-paragraph>
+                {pricingUrl && (
+                  <s-stack direction="inline" gap="small-200" alignItems="center">
+                    <TopLevelAdminAction href={pricingUrl} variant="primary" accessibilityLabel="Choose a plan">
+                      Choose a plan
+                    </TopLevelAdminAction>
+                    <a href={pricingUrl} target="_top" style={SECONDARY_LINK}>Open plans</a>
+                  </s-stack>
+                )}
+              </s-stack>
+            )}
+          </s-stack>
+        ))}
+      </s-stack>
+    </s-section>
+  )
+}
+
 /**
  * The home page's guided setup: create models -> review and save -> turn try-on
  * on in the store. The Create with AI panel is NOT rendered here: it lives on
  * the page itself so it stays mounted (and keeps any in-flight bulk run) after
  * the first save moves setup past step 1. Hidden once all three are done.
  */
-export default function SetupSteps({ setup, embedUrl, storefrontUrl, aiEnabled, onUploadModel, onCheckAgain }) {
+export default function SetupSteps({ setup, embedUrl, storefrontUrl, pricingUrl = null, aiEnabled, onUploadModel, onCheckAgain }) {
   if (!setup || setup.done) return null
+  // An unpaid shop's setup has a "plan" step instead of "turn on try-on".
+  if (setup.steps.some((step) => step.id === 'plan')) {
+    return <UnpaidSetupSteps setup={setup} pricingUrl={pricingUrl} aiEnabled={aiEnabled} onUploadModel={onUploadModel} />
+  }
   const [create, save, turnOn] = setup.steps
   const creating = create.state === 'current' || save.state === 'current'
   return (

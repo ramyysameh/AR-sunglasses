@@ -1,6 +1,19 @@
 /* eslint-disable react/prop-types -- loader-shaped data, same as the other workspace panels */
 import TopLevelAdminAction from './TopLevelAdminAction'
 
+// Mirrors billing.server's PREVIEW_PLAN (that module is server-only).
+const PREVIEW_PLAN = 'Preview'
+
+/**
+ * The free AI model of a Preview shop is spent once its AI count reaches the
+ * allowance (1). Derived from the allowance the loader already sends.
+ * @param {{allowance: number|null, used: number, unlimited: boolean}|null} aiModels
+ */
+export function freeModelUsed(aiModels) {
+  if (!aiModels || aiModels.unlimited || !Number.isFinite(aiModels.allowance)) return false
+  return aiModels.used >= aiModels.allowance
+}
+
 /**
  * How full the meter is, 0-100. Clamped at both ends: `used` can exceed `limit`
  * when a plan is downgraded while mappings already exist, and a bar wider than
@@ -36,6 +49,32 @@ export default function PlanUsage({ usage, aiModels = null }) {
   if (!usage) return null
 
   const planName = usage.planName ?? 'No plan'
+
+  // No subscription: the shop is trying the app on the Preview tier. A product
+  // meter against a limit of 1 says nothing useful here; say what they have.
+  if (usage.planName === PREVIEW_PLAN) {
+    return (
+      <s-section accessibilityLabel="Plan usage">
+        <s-stack direction="block" gap="small-200">
+          <div className="workspace-plan-head">
+            <s-stack direction="block" gap="small-200">
+              <s-text type="strong">Free preview</s-text>
+              <s-text color="subdued">
+                {freeModelUsed(aiModels)
+                  ? 'Your free 3D model is used. Choose a plan to create more models.'
+                  : 'Your first 3D model is free.'}
+              </s-text>
+            </s-stack>
+            {usage.pricingUrl && (
+              <TopLevelAdminAction href={usage.pricingUrl} accessibilityLabel="Choose a plan" variant="secondary">
+                Choose a plan
+              </TopLevelAdminAction>
+            )}
+          </div>
+        </s-stack>
+      </s-section>
+    )
+  }
 
   if (usage.unlimited) {
     return (
