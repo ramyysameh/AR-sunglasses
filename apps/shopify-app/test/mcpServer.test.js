@@ -179,6 +179,14 @@ describe('merchant MCP tools', () => {
       expect(byName[name].annotations.destructiveHint, name).toBe(true)
     }
     expect(byName.start_ai_model.annotations.destructiveHint).toBe(false)
+    // Directory rule: descriptions say what a tool does, with no instructions to
+    // the model and no pointers to other tools (those live in the server's
+    // instructions instead).
+    const toolNames = tools.map((t) => t.name)
+    for (const tool of tools) {
+      for (const other of toolNames) expect(tool.description, tool.name).not.toContain(other)
+      expect(tool.description, tool.name).not.toMatch(/\bask the merchant\b|\bcheck it with\b/i)
+    }
   })
 
   it('get_store_status reports plan, usage and AI allowance', async () => {
