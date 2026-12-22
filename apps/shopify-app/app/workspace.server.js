@@ -11,6 +11,7 @@ import { shopperLinkUrl } from './shopperLink.js'
 import { tryonPageVisits30d } from './tryonPageVisits.server.js'
 import { publishMappings } from './tryonMetafield.server.js'
 import { isOnTheme, productStatus } from './tryonStatus.server.js'
+import { getAgentListing } from './agentListing.server.js'
 import {
   normalizeWorkspaceStatus,
   setupSteps,
@@ -51,11 +52,12 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
   // Unpaid shops get the full workspace on the Preview tier (one product).
   const { planName, paid, intro } = await getAdminPlan(admin, shop)
 
-  const [rawMappings, assets, freeModelUsed, shopperVisits30d] = await Promise.all([
+  const [rawMappings, assets, freeModelUsed, shopperVisits30d, listedInAgentSearch] = await Promise.all([
     listMappings(prisma, shop),
     prisma.modelAsset.findMany({ where: { shop }, orderBy: { createdAt: 'desc' } }),
     paid ? false : isFreeModelConsumed(shop),
     tryonPageVisits30d(prisma, shop),
+    getAgentListing(prisma, shop),
   ])
 
   try {
@@ -130,6 +132,7 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
     intro: intro ?? null,
     freeModelUsed,
     shopperVisits30d,
+    listedInAgentSearch,
     pricingUrl: pricingUrlFor(shop),
   }
 }

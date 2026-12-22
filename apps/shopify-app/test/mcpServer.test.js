@@ -39,6 +39,7 @@ vi.mock('../app/db.server.js', () => {
       },
       modelGeneration: { findMany: async () => state.saved },
       tryonPageVisit: { groupBy: async () => state.visits },
+      shopSetting: { findUnique: async () => state.setting ?? null },
     },
   }
 })
@@ -131,6 +132,7 @@ const parse = (result) => JSON.parse(result.content[0].text)
 beforeEach(() => {
   process.env.SHOPIFY_API_SECRET = 'test-secret'
   Object.assign(state, {
+    setting: null,
     plan: { planName: 'Starter', paid: true },
     mappings: [
       { shop: SHOP, productId: 'gid://shopify/Product/1', modelAssetId: 'asset-1', variantIds: [], blockSeenAt: new Date(), modelAsset: { label: 'Aviator', status: 'ready', confidence: 0.9 } },
@@ -210,6 +212,16 @@ describe('merchant MCP tools', () => {
     const client = await connect()
     const status = parse(await client.callTool({ name: 'get_store_status', arguments: {} }))
     expect(status.shopperVisits30d).toEqual({ total: 111, bySource: { chatgpt: 41, store: 70 } })
+  })
+
+  it('get_store_status reports whether frames are listed in AI shopping search', async () => {
+    const client = await connect()
+    const status = parse(await client.callTool({ name: 'get_store_status', arguments: {} }))
+    expect(status.listedInAgentSearch).toBe(true)
+    state.setting = { listedInAgentSearch: false }
+    const off = parse(await client.callTool({ name: 'get_store_status', arguments: {} }))
+    expect(off.listedInAgentSearch).toBe(false)
+    state.setting = null
   })
 
   it('get_store_status reports zero visits when none are recorded', async () => {

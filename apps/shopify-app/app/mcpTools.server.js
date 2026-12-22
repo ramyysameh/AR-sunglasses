@@ -27,6 +27,7 @@ import {
 } from './generations.server'
 import { MESSAGES, STATUS_BY_CODE, codeForPlan, generateFromProduct, shopGidFor } from './generationActions.server'
 import { NO_PLAN_MESSAGE } from './mcpPlan.server'
+import { getAgentListing } from './agentListing.server'
 
 // The merchant MCP server's tools (spec 2026-12-22-merchant-mcp-server-design.md).
 // Every tool acts for ONE shop, the one the access token was issued for, and
@@ -113,17 +114,18 @@ export function buildMcpServer({ shop, admin, engineUrl, planActive }) {
 
   server.registerTool('get_store_status', {
     title: 'Store status',
-    description: "The store's AR Try-on plan, how many try-on products and AI models it has used and has left, whether try-on is live for shoppers, how many times shoppers opened the store's try-on pages in the last 30 days (by source), and links to choose a plan.",
+    description: "The store's AR Try-on plan, how many try-on products and AI models it has used and has left, whether try-on is live for shoppers, how many times shoppers opened the store's try-on pages in the last 30 days (by source), whether its try-on frames are listed in AI shopping search, and links to choose a plan.",
     inputSchema: {},
     annotations: { title: 'Store status', readOnlyHint: true, openWorldHint: false },
   }, guarded('get_store_status', async () => {
     const { planName, paid } = await plan()
-    const [mappings, modelCount, allowance, starts, shopperVisits30d] = await Promise.all([
+    const [mappings, modelCount, allowance, starts, shopperVisits30d, listedInAgentSearch] = await Promise.all([
       prisma.productMapping.findMany({ where: { shop }, select: { blockSeenAt: true, lastSeenLiveAt: true } }),
       prisma.modelAsset.count({ where: { shop } }),
       getAllowance(prisma, shop, planName),
       remainingStarts(prisma, shop),
       tryonPageVisits30d(prisma, shop),
+      getAgentListing(prisma, shop),
     ])
     const usage = planUsage({ planName, used: mappings.length, shop })
     return ok({
@@ -146,6 +148,7 @@ export function buildMcpServer({ shop, admin, engineUrl, planActive }) {
       },
       liveOnStorefront: mappings.some((m) => isOnTheme(m)),
       shopperVisits30d,
+      listedInAgentSearch,
       pricingUrl: pricingUrlFor(shop),
     })
   }))

@@ -47,6 +47,12 @@ export default function Privacy() {
           worked out when the page loads, and we do not keep the referring
           address.
         </li>
+        <li>
+          The public listing details of try-on products (name, image, price,
+          availability, store name and links) for stores that are listed in AI
+          shopping search, so AI shopping agents can find frames to try on.
+          Merchants can turn this off in the app.
+        </li>
       </ul>
       <p>
         Apart from these anonymous daily counts, and the photo try-on data

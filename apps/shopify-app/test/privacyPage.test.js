@@ -56,6 +56,12 @@ describe("privacy page", () => {
     expect(text).toContain("which we use only to enforce daily limits. You can ask us to delete them.");
   });
 
+  it("discloses the public listing in AI shopping search", () => {
+    expect(text).toContain(
+      "The public listing details of try-on products (name, image, price, availability, store name and links) for stores that are listed in AI shopping search, so AI shopping agents can find frames to try on. Merchants can turn this off in the app.",
+    );
+  });
+
   it("carries the release date", () => {
     expect(text).toContain('const UPDATED = "23 December 2026"');
   });
