@@ -1,15 +1,85 @@
-import { useLoaderData } from 'react-router'
+/* eslint-disable react/prop-types -- lightweight props, same as the other flows */
+import { useFetcher, useLoaderData } from 'react-router'
 import { embedActivationUrl, themeEditorUrl } from '../adminLinks.server.js'
 import { authenticate } from '../shopify.server.js'
+import prisma from '../db.server.js'
+import { listGrants, mcpEnabledFor, revokeGrant } from '../mcpAuth.server.js'
 import TopLevelAdminAction from '../components/TopLevelAdminAction.jsx'
 
 export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request)
-  return { themeEditorUrl: themeEditorUrl(session.shop), embedUrl: embedActivationUrl(session.shop) }
+  const assistantsEnabled = mcpEnabledFor(session.shop)
+  let assistants = []
+  if (assistantsEnabled) {
+    try {
+      assistants = (await listGrants(prisma, session.shop)).map((g) => ({
+        id: g.id,
+        name: g.clientName,
+        connectedAt: g.createdAt,
+        lastUsedAt: g.lastUsedAt,
+      }))
+    } catch (error) {
+      console.error('connected assistants read failed', error)
+    }
+  }
+  return {
+    themeEditorUrl: themeEditorUrl(session.shop),
+    embedUrl: embedActivationUrl(session.shop),
+    assistantsEnabled,
+    assistants,
+    mcpUrl: `${new URL(request.url).origin}/mcp`,
+  }
+}
+
+// Disconnect one AI assistant (merchant MCP server, spec 2026-12-22).
+export const action = async ({ request }) => {
+  const { session } = await authenticate.admin(request)
+  const form = await request.formData()
+  if (form.get('intent') !== 'disconnect-assistant') return { error: 'Unknown action.' }
+  const done = await revokeGrant(prisma, session.shop, form.get('grantId')?.toString())
+  return done ? { disconnected: true } : { error: 'That assistant is already disconnected.' }
+}
+
+const formatDate = (value) => (value ? new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Never')
+
+function ConnectedAssistants({ assistants, mcpUrl }) {
+  const fetcher = useFetcher()
+  const busyId = fetcher.state !== 'idle' ? fetcher.formData?.get('grantId') : null
+  return (
+    <s-section heading="AI assistants">
+      <s-paragraph>
+        Connect Claude, ChatGPT or another assistant that supports MCP to manage try-on by chat.
+        Add this server address in the assistant&apos;s connector settings, then sign in with Shopify:
+      </s-paragraph>
+      <s-paragraph><s-text type="strong">{mcpUrl}</s-text></s-paragraph>
+      {fetcher.data?.error && <s-banner tone="critical">{fetcher.data.error}</s-banner>}
+      {assistants.length === 0 ? (
+        <s-paragraph>No assistants are connected.</s-paragraph>
+      ) : (
+        <s-stack gap="base">
+          {assistants.map((a) => (
+            <s-stack key={a.id} direction="inline" gap="base" alignItems="center" justifyContent="space-between">
+              <s-text>
+                {a.name} · connected {formatDate(a.connectedAt)} · last used {formatDate(a.lastUsedAt)}
+              </s-text>
+              <s-button
+                variant="secondary"
+                tone="critical"
+                loading={busyId === a.id || undefined}
+                onClick={() => fetcher.submit({ intent: 'disconnect-assistant', grantId: a.id }, { method: 'POST' })}
+              >
+                Disconnect
+              </s-button>
+            </s-stack>
+          ))}
+        </s-stack>
+      )}
+    </s-section>
+  )
 }
 
 export default function HelpPage() {
-  const { themeEditorUrl, embedUrl } = useLoaderData()
+  const { themeEditorUrl, embedUrl, assistantsEnabled, assistants, mcpUrl } = useLoaderData()
 
   return (
     <s-page heading="Help">
@@ -77,6 +147,8 @@ export default function HelpPage() {
           <s-link href="/app/models">Open Models</s-link>
         </s-paragraph>
       </s-section>
+
+      {assistantsEnabled && <ConnectedAssistants assistants={assistants} mcpUrl={mcpUrl} />}
 
       <s-section slot="aside" heading="Still need help?">
         <s-paragraph>

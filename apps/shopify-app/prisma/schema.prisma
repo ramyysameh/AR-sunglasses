@@ -205,3 +205,53 @@ model FreeModelClaim {
   claimedAt  DateTime  @default(now())
   consumedAt DateTime?
 }
+
+// ---------------------------------------------------------------------------
+// Merchant MCP server (spec 2026-12-22-merchant-mcp-server-design.md).
+// The app is the OAuth authorization server for MCP clients (Claude, ChatGPT,
+// ...). Merchants sign in through Shopify; these rows hold what follows.
+// Only SHA-256 hashes of codes and tokens are stored, never the values.
+
+// A client that registered itself (Dynamic Client Registration, RFC 7591).
+// Public clients only: there is no client secret.
+model McpClient {
+  id           String   @id @default(uuid())
+  name         String
+  redirectUris Json
+  createdAt    DateTime @default(now())
+}
+
+// A one-time authorization code, valid for minutes, bound to PKCE.
+model McpAuthCode {
+  codeHash      String    @id
+  clientId      String
+  shop          String
+  userId        String
+  codeChallenge String
+  redirectUri   String
+  resource      String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([shop])
+}
+
+// One connected assistant on one store, for one staff member. Revoked on
+// disconnect and uninstall; deleted by shop/redact.
+model McpGrant {
+  id               String    @id @default(uuid())
+  clientId         String
+  clientName       String
+  shop             String
+  userId           String
+  accessHash       String    @unique
+  accessExpiresAt  DateTime
+  refreshHash      String    @unique
+  refreshExpiresAt DateTime
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime?
+  revokedAt        DateTime?
+
+  @@index([shop])
+}

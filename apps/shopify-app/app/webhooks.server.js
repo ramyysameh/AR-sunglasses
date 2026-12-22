@@ -1,4 +1,5 @@
 import { deleteModelGlb } from './storage.server.js'
+import { deleteShopMcpData } from './mcpAuth.server.js'
 
 /**
  * Erases every trace of a shop: S3 objects first, then database rows.
@@ -68,6 +69,8 @@ export async function purgeShopData(prisma, shop) {
   await prisma.photoTryonOff.deleteMany({ where: { shop } })
   // OpenAI token counts per call; no foreign keys.
   await prisma.openAiUsage.deleteMany({ where: { shop } })
+  // Connected AI assistants (MCP grants and unused sign-in codes); no foreign keys.
+  await deleteShopMcpData(prisma, shop)
 
   return {
     storageRefs: assets.length,
