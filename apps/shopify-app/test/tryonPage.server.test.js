@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+// Env comps (FREE_ACCESS_SHOPS / FREE_ACCESS_UNTIL) must not flip these tests.
+vi.mock('../app/billing.server', async (orig) => ({ ...(await orig()), hasFreeAccess: () => false }))
 vi.mock('../app/tryonPageVisits.server.js', () => ({ recordTryonPageVisit: vi.fn() }))
 
 const { recordTryonPageVisit } = await import('../app/tryonPageVisits.server.js')
@@ -208,5 +210,71 @@ describe('loadTryonPage product cache', () => {
     await call(deps, { handle: 'other' })
     await call(deps, { store: 'another' })
     expect(deps.graphql).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('loadTryonPage per-shop lookup cap', () => {
+  const at = (ms) => new Date(NOW.getTime() + ms)
+  const handleN = (i) => `frame-${i}`
+
+  it('blocks the 21st distinct-handle miss within 60 s without an Admin call', async () => {
+    const deps = makeDeps()
+    for (let i = 0; i < 20; i++) expect((await call(deps, { handle: handleN(i) })).kind).toBe('tryon')
+    expect(deps.graphql).toHaveBeenCalledTimes(20)
+    recordTryonPageVisit.mockClear()
+    const r = await call(deps, { handle: handleN(20), now: at(30_000) })
+    expect(r).toEqual({
+      status: 200,
+      kind: 'unavailable',
+      linkUrl: 'https://gripz-co.myshopify.com/products/frame-20',
+    })
+    expect(deps.graphql).toHaveBeenCalledTimes(20)
+    expect(recordTryonPageVisit).not.toHaveBeenCalled()
+  })
+
+  it('allows misses again after 61 s', async () => {
+    const deps = makeDeps()
+    for (let i = 0; i < 20; i++) await call(deps, { handle: handleN(i) })
+    expect((await call(deps, { handle: handleN(21), now: at(61_000) })).kind).toBe('tryon')
+    expect(deps.graphql).toHaveBeenCalledTimes(21)
+  })
+
+  it('does not count cache hits', async () => {
+    const deps = makeDeps()
+    for (let i = 0; i < 30; i++) await call(deps, { handle: 'same', now: at(i * 10) })
+    expect(deps.graphql).toHaveBeenCalledTimes(1)
+    for (let i = 0; i < 18; i++) await call(deps, { handle: handleN(i) })
+    expect((await call(deps, { handle: handleN(99) })).kind).toBe('tryon')
+  })
+
+  it('is per shop and reset by clearTryonPageCache', async () => {
+    const deps = makeDeps()
+    for (let i = 0; i < 20; i++) await call(deps, { handle: handleN(i) })
+    expect((await call(deps, { store: 'other', handle: 'x' })).kind).toBe('tryon')
+    expect((await call(deps, { handle: handleN(50) })).kind).toBe('unavailable')
+    clearTryonPageCache()
+    expect((await call(deps, { handle: handleN(50) })).kind).toBe('tryon')
+  })
+
+  it('queries at most 50 variants', async () => {
+    const deps = makeDeps()
+    await call(deps)
+    expect(deps.graphql.mock.calls[0][0]).toContain('variants(first: 50)')
+  })
+})
+
+describe('loadTryonPage url safety', () => {
+  it('falls back to the shop domain for a non-https cartBase', async () => {
+    const deps = makeDeps()
+    deps.graphql.mockResolvedValue({
+      json: async () => ({ data: { shop: { name: 'G', primaryDomain: { url: 'javascript:alert(1)' } }, productByIdentifier: PRODUCT } }),
+    })
+    expect((await call(deps)).cartBase).toBe('https://gripz-co.myshopify.com')
+  })
+
+  it('is unavailable for a non-https onlineStoreUrl', async () => {
+    const r = await call(makeDeps({ product: { ...PRODUCT, onlineStoreUrl: 'javascript:alert(1)' } }))
+    expect(r.kind).toBe('unavailable')
+    expect(r.linkUrl).toBe('https://gripz-co.myshopify.com/')
   })
 })

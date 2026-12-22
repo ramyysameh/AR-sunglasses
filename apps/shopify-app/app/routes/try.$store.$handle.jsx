@@ -28,7 +28,8 @@ export const loader = async ({ request, params }) => {
 export const headers = () => NO_STORE
 
 export function meta({ data }) {
-  if (!data || data.kind !== 'tryon') return [{ title: UNAVAILABLE_HEADING }, { name: 'robots', content: 'noindex' }]
+  if (!data) return [{ title: 'Page not found' }]
+  if (data.kind !== 'tryon') return [{ title: UNAVAILABLE_HEADING }, { name: 'robots', content: 'noindex' }]
   return [
     { title: `Try on ${data.title} | ${data.storeName}` },
     { name: 'description', content: `See ${data.title} on your own face with your camera, then buy it at ${data.storeName}.` },
@@ -61,6 +62,7 @@ const STYLE = `
 .tp *{box-sizing:border-box}
 .tp h1{font-size:1.25rem;margin:0 0 12px}
 .tp-frame{width:100%;height:70vh;min-height:420px;border:0;border-radius:12px;background:#f2f2f2;display:block}
+.tp-poster{display:block;width:100%;max-height:200px;object-fit:contain;margin:0 0 12px;border-radius:12px;background:#f7f7f7}
 .tp-row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
 .tp select{flex:1 1 160px;min-height:44px;padding:0 10px;font:inherit;border:1px solid #bbb;border-radius:8px;background:#fff}
 .tp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:8px;font:inherit;font-weight:600;text-decoration:none;flex:1 1 160px;text-align:center}
@@ -82,7 +84,7 @@ export default function TryPage() {
         <h1>{UNAVAILABLE_HEADING}</h1>
         <div className="tp-row">
           <a className="tp-btn tp-view" href={data.linkUrl}>
-            {data.storeName ? `Visit ${data.storeName}` : 'Visit the store'}
+            {data.storeName ? `View this product at ${data.storeName}` : 'View this product'}
           </a>
         </div>
         <p className="tp-credit">
@@ -100,6 +102,7 @@ export default function TryPage() {
       <style>{STYLE}</style>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(data) }} />
       <h1>{`Try on ${data.title} from ${data.storeName}`}</h1>
+      {data.imageUrl && <img className="tp-poster" src={data.imageUrl} alt={data.imageAlt || data.title} />}
       <iframe className="tp-frame" title={`Try on ${data.title}`} src={src} allow="camera; fullscreen" />
       <div className="tp-row">
         {variants.length > 1 && (

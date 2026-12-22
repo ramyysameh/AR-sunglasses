@@ -6,6 +6,7 @@ const MIN_SIZE = 0.5
 const MAX_SIZE = 2.5
 const MAX_HANDLE_LENGTH = 255
 const HANDLE_RE = /^[a-z0-9][a-z0-9-]*$/
+export const STORE_SUBDOMAIN_RE = /^[a-z0-9][a-z0-9-]*$/
 const SHOP_RE = /^([a-z0-9][a-z0-9-]*)\.myshopify\.com$/
 
 const BUCKETS = [

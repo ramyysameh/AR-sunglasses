@@ -8,11 +8,12 @@
 // call the Admin API for arbitrary names.
 
 import { getShopSubscription, hasFreeAccess, isServable } from './billing.server'
-import { isValidHandle, parseTryonSize, shopperLinkUrl, visitSource } from './shopperLink.js'
+import { STORE_SUBDOMAIN_RE, isValidHandle, parseTryonSize, shopperLinkUrl, visitSource } from './shopperLink.js'
 import { variantNumericId } from './variantScope.js'
 import { recordTryonPageVisit } from './tryonPageVisits.server.js'
 
-const STORE_RE = /^[a-z0-9][a-z0-9-]*$/
+const LOOKUPS_PER_WINDOW = 20
+const HTTPS_RE = /^https:\/\//
 const CACHE_TTL_MS = 60_000
 const CACHE_MAX_ENTRIES = 500
 
@@ -25,14 +26,32 @@ const PRODUCT_QUERY = `#graphql
       status
       onlineStoreUrl
       featuredImage { url altText }
-      variants(first: 100) { nodes { id title availableForSale } }
+      variants(first: 50) { nodes { id title availableForSale } }
     }
   }`
 
 const productCache = new Map()
 
+// Cache-miss Admin lookups per shop in the last 60 s (per instance). The page
+// is public, so a flood of distinct handles must not drain a shop's API budget.
+const lookupTimes = new Map()
+
 export function clearTryonPageCache() {
   productCache.clear()
+  lookupTimes.clear()
+}
+
+class LookupCapError extends Error {}
+
+function reserveLookup(shop, now) {
+  const t = now.getTime()
+  const recent = (lookupTimes.get(shop) ?? []).filter((at) => t - at < CACHE_TTL_MS)
+  if (recent.length >= LOOKUPS_PER_WINDOW) {
+    lookupTimes.set(shop, recent)
+    throw new LookupCapError('per-shop lookup cap reached')
+  }
+  recent.push(t)
+  lookupTimes.set(shop, recent)
 }
 
 async function defaultAdminFor(shop) {
@@ -46,6 +65,7 @@ async function lookupProduct({ shop, handle, adminFor, now }) {
   const hit = productCache.get(key)
   if (hit && now.getTime() - hit.at < CACHE_TTL_MS) return hit.value
 
+  reserveLookup(shop, now)
   const { admin } = await adminFor(shop)
   const response = await admin.graphql(PRODUCT_QUERY, { variables: { handle } })
   const json = await response.json()
@@ -68,7 +88,7 @@ async function lookupProduct({ shop, handle, adminFor, now }) {
  * >}
  */
 export async function loadTryonPage({ db, store, handle, searchParams, referer, now = new Date(), adminFor = defaultAdminFor }) {
-  if (typeof store !== 'string' || !STORE_RE.test(store) || !isValidHandle(handle)) return { status: 404 }
+  if (typeof store !== 'string' || !STORE_SUBDOMAIN_RE.test(store) || !isValidHandle(handle)) return { status: 404 }
   const shop = `${store}.myshopify.com`
 
   const installed = await db.session.findFirst({ where: { shop, isOnline: false }, select: { id: true } })
@@ -90,12 +110,13 @@ export async function loadTryonPage({ db, store, handle, searchParams, referer, 
   try {
     looked = await lookupProduct({ shop, handle, adminFor, now })
   } catch (error) {
+    if (error instanceof LookupCapError) return { status: 200, kind: 'unavailable', linkUrl: productPage }
     console.error('try page: product lookup failed', error)
     return { status: 200, kind: 'unavailable', linkUrl: shopHome }
   }
   const { product } = looked
   const storeName = looked.shop?.name || store
-  if (!product || product.status !== 'ACTIVE' || !product.onlineStoreUrl) {
+  if (!product || product.status !== 'ACTIVE' || !HTTPS_RE.test(product.onlineStoreUrl ?? '')) {
     return { status: 200, kind: 'unavailable', storeName, linkUrl: shopHome }
   }
 
@@ -134,7 +155,7 @@ export async function loadTryonPage({ db, store, handle, searchParams, referer, 
     imageAlt: product.featuredImage?.altText || product.title,
     productGid: product.id,
     onlineStoreUrl: product.onlineStoreUrl,
-    cartBase: (looked.shop?.primaryDomain?.url || `https://${shop}`).replace(/\/+$/, ''),
+    cartBase: (HTTPS_RE.test(looked.shop?.primaryDomain?.url ?? '') ? looked.shop.primaryDomain.url : `https://${shop}`).replace(/\/+$/, ''),
     variants,
     size: parseTryonSize(searchParams?.get?.('size')),
     pageUrl: shopperLinkUrl(shop, handle),

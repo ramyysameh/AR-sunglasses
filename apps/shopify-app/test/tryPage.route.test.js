@@ -118,8 +118,29 @@ describe('try-on page', () => {
     expect(html.match(/<\/script>/g)).toHaveLength(1)
   })
 
+  it('renders the featured image as a poster', () => {
+    const html = render(TRYON)
+    expect(html).toContain(`<img class="tp-poster" src="${TRYON.imageUrl}" alt="Aviator"/>`)
+    expect(render({ ...TRYON, imageUrl: null })).not.toContain('<img')
+  })
+
+  it('single variant: no select, Buy link present', () => {
+    const html = render({ ...TRYON, variants: [TRYON.variants[1]] })
+    expect(html).not.toContain('<select')
+    expect(html).toContain('href="https://shop.example.com/cart/502:1"')
+  })
+
+  it('all variants sold out: no Buy, View product present', () => {
+    const html = render({ ...TRYON, variants: [] })
+    expect(html).not.toContain('Buy at')
+    expect(html).not.toContain('<select')
+    expect(html).toContain('View product')
+  })
+
   it('renders the unavailable page with no iframe', () => {
     const html = render(UNAVAILABLE)
+    expect(html).toContain('View this product at Gripz')
+    expect(render({ ...UNAVAILABLE, storeName: undefined })).toContain('>View this product<')
     expect(html).toContain("Try-on isn&#x27;t available right now")
     expect(html).toContain('href="https://shop.example.com/"')
     expect(html).not.toContain('<iframe')
@@ -137,13 +158,14 @@ describe('meta', () => {
     expect(tags).toContainEqual({ tagName: 'link', rel: 'canonical', href: TRYON.onlineStoreUrl })
   })
 
-  it('is noindex-free but safe for unavailable pages', () => {
+  it('unavailable pages get a title, noindex and no canonical', () => {
     const tags = mod.meta({ data: UNAVAILABLE })
+    expect(tags).toContainEqual({ name: 'robots', content: 'noindex' })
     expect(tags).toContainEqual({ title: "Try-on isn't available right now" })
     expect(tags.some((t) => t.rel === 'canonical')).toBe(false)
   })
 
-  it('tolerates missing data', () => {
-    expect(() => mod.meta({ data: undefined })).not.toThrow()
+  it('titles the 404 page', () => {
+    expect(mod.meta({ data: undefined })).toContainEqual({ title: 'Page not found' })
   })
 })
