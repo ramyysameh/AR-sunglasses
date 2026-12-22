@@ -18,7 +18,7 @@ const IGNORED_WORDS = new Set([
 ])
 const MAX_QUERY = 100
 const MAX_LIMIT = 10
-const MAX_CANDIDATES = 200
+const MAX_CANDIDATES = 2000 // safety cap on the catalog rows ranked in JS
 const FRESH_MS = 7 * 24 * 60 * 60 * 1000
 const PLAN_CACHE_MS = 60 * 1000
 const SHOP_RE = /^([a-z0-9][a-z0-9-]*)\.myshopify\.com$/
@@ -38,14 +38,56 @@ function excludedShops() {
   return set
 }
 
+// One shop's plan check never rejects: any error means "not eligible".
 async function shopPlanOk(prisma, shop, now) {
   const hit = planCache.get(shop)
   const t = now.getTime()
   if (hit && t - hit.at >= 0 && t - hit.at < PLAN_CACHE_MS) return hit.ok
-  let ok = hasFreeAccess(shop, now)
-  if (!ok) ok = Boolean(isServable(await getShopSubscription(prisma, shop), now))
+  let ok = false
+  try {
+    ok = hasFreeAccess(shop, now)
+    if (!ok) ok = Boolean(isServable(await getShopSubscription(prisma, shop), now))
+  } catch {
+    ok = false
+  }
   planCache.set(shop, { ok, at: t })
   return ok
+}
+
+// Batched plan check for the search: one subscription query for the uncached
+// shops, then the plan rules per shop (a failing shop is simply not eligible).
+async function planOkMany(prisma, shops, now) {
+  const t = now.getTime()
+  const result = new Map()
+  const todo = []
+  for (const shop of shops) {
+    const hit = planCache.get(shop)
+    if (hit && t - hit.at >= 0 && t - hit.at < PLAN_CACHE_MS) result.set(shop, hit.ok)
+    else todo.push(shop)
+  }
+  if (todo.length) {
+    let subs = null
+    try {
+      subs = new Map((await prisma.shopSubscription.findMany({ where: { shop: { in: todo } } })).map((r) => [r.shop, r]))
+    } catch {
+      subs = null
+    }
+    for (const shop of todo) {
+      let ok = false
+      try {
+        ok = hasFreeAccess(shop, now)
+        if (!ok) {
+          const sub = subs ? subs.get(shop) ?? null : await getShopSubscription(prisma, shop)
+          ok = Boolean(isServable(sub, now))
+        }
+      } catch {
+        ok = false
+      }
+      planCache.set(shop, { ok, at: t })
+      result.set(shop, ok)
+    }
+  }
+  return result
 }
 
 async function hasOfflineSession(prisma, shop) {
@@ -85,8 +127,15 @@ async function readyPairs(prisma, rows) {
   return set
 }
 
+const CATALOG_SELECT = {
+  shop: true, productId: true, handle: true, title: true, vendor: true, productType: true, tags: true,
+  imageUrl: true, minPrice: true, maxPrice: true, currency: true, available: true, onlineStoreUrl: true,
+  storeName: true, syncedAt: true,
+}
+
 function parseSearchInput({ query, maxPrice, currency, limit } = {}) {
   if (typeof query !== 'string') throw new AgentInputError('query must be a string')
+  // The 1-100 character limit applies to the trimmed query.
   const q = query.trim()
   if (!q) throw new AgentInputError('query must not be empty')
   if (q.length > MAX_QUERY) throw new AgentInputError(`query must be at most ${MAX_QUERY} characters`)
@@ -97,6 +146,7 @@ function parseSearchInput({ query, maxPrice, currency, limit } = {}) {
     }
     lim = limit
   }
+  // `currency` without `maxPrice` is ignored (no price filter, no currency filter).
   let max = null
   let cur = null
   if (maxPrice !== undefined && maxPrice !== null) {
@@ -113,39 +163,32 @@ function parseSearchInput({ query, maxPrice, currency, limit } = {}) {
   return { words, max, cur, limit: lim }
 }
 
-function wordClause(word) {
-  const variants = [...new Set([word, word.toUpperCase(), word[0].toUpperCase() + word.slice(1)])]
-  return {
-    OR: [
-      { title: { contains: word, mode: 'insensitive' } },
-      { vendor: { contains: word, mode: 'insensitive' } },
-      { productType: { contains: word, mode: 'insensitive' } },
-      { storeName: { contains: word, mode: 'insensitive' } },
-      { tags: { hasSome: variants } },
-    ],
+// Every word must appear (case-insensitive substring) in title, vendor,
+// productType, a tag or storeName. Rank: words found in the title, then how
+// many distinct fields matched, then recency.
+function rankInfo(row, words) {
+  const fields = {
+    title: String(row.title || '').toLowerCase(),
+    vendor: String(row.vendor || '').toLowerCase(),
+    productType: String(row.productType || '').toLowerCase(),
+    tags: (row.tags || []).map((t) => String(t).toLowerCase()),
+    storeName: String(row.storeName || '').toLowerCase(),
   }
-}
-
-// Field weights: a title hit outranks a tag-only hit.
-function scoreRow(row, words) {
-  const fields = [
-    [String(row.title || '').toLowerCase(), 5],
-    [String(row.vendor || '').toLowerCase(), 3],
-    [String(row.productType || '').toLowerCase(), 3],
-    [(row.tags || []).map((t) => String(t).toLowerCase()), 2],
-    [String(row.storeName || '').toLowerCase(), 1],
-  ]
-  let total = 0
+  const hits = (name, w) => (name === 'tags' ? fields.tags.some((t) => t.includes(w)) : fields[name].includes(w))
+  const matchedFields = new Set()
+  let inTitle = 0
   for (const w of words) {
-    let best = 0
-    for (const [val, weight] of fields) {
-      const hit = Array.isArray(val) ? val.some((t) => t.includes(w)) : val.includes(w)
-      if (hit && weight > best) best = weight
+    let any = false
+    for (const name of Object.keys(fields)) {
+      if (hits(name, w)) {
+        any = true
+        matchedFields.add(name)
+        if (name === 'title') inTitle += 1
+      }
     }
-    if (best === 0) return -1 // every word must match somewhere
-    total += best
+    if (!any) return null
   }
-  return total
+  return { inTitle, fieldCount: matchedFields.size }
 }
 
 function frameFor(row) {
@@ -188,44 +231,53 @@ export async function findTryonFrames(prisma, input, now = new Date()) {
       s.shop.toLowerCase(),
     ),
   )
-  const eligible = []
-  for (const shop of new Set(sessions.map((s) => s.shop))) {
-    const key = shop.toLowerCase()
-    if (excluded.has(key) || optedOut.has(key)) continue
-    if (await shopPlanOk(prisma, shop, now)) eligible.push(shop)
-  }
+  const candidates = [...new Set(sessions.map((s) => s.shop))].filter(
+    (shop) => !excluded.has(shop.toLowerCase()) && !optedOut.has(shop.toLowerCase()),
+  )
+  const planOk = await planOkMany(prisma, candidates, now)
+  const eligible = candidates.filter((shop) => planOk.get(shop))
   if (!eligible.length) return { frames: [], excludedOtherCurrency: 0 }
 
-  // 2. One catalog query for those shops; rank in JS.
+  // 2. Products with a ready model, grouped by shop.
+  const mappings = await prisma.productMapping.findMany({
+    where: { shop: { in: eligible }, modelAsset: { status: 'ready' } },
+    select: { shop: true, productId: true },
+  })
+  const byShop = new Map()
+  for (const m of mappings) {
+    if (!byShop.has(m.shop)) byShop.set(m.shop, new Set())
+    byShop.get(m.shop).add(m.productId)
+  }
+  if (!byShop.size) return { frames: [], excludedOtherCurrency: 0 }
+
+  // 3. ONE catalog query over those pairs; matching and ranking happen in JS.
   const cutoff = new Date(now.getTime() - FRESH_MS)
-  const where = { shop: { in: eligible }, available: true, syncedAt: { gte: cutoff } }
-  if (words.length) where.AND = words.map(wordClause)
+  const pairs = [...byShop].map(([shop, ids]) => ({ shop, productId: { in: [...ids] } }))
+  const common = { OR: pairs, available: true, syncedAt: { gte: cutoff } }
+  const where = cur ? { ...common, currency: cur, minPrice: { lte: max } } : common
   const rows = await prisma.tryonCatalogItem.findMany({
     where,
+    select: CATALOG_SELECT,
     orderBy: { syncedAt: 'desc' },
     take: MAX_CANDIDATES,
   })
+  if (rows.length >= MAX_CANDIDATES) console.warn(`[agentSearch] candidate cap ${MAX_CANDIDATES} reached`)
+  const excludedOtherCurrency = cur
+    ? await prisma.tryonCatalogItem.count({ where: { ...common, currency: { not: cur } } })
+    : 0
 
-  // 3. The model must exist and be ready (JS re-checks everything the query did).
-  const eligibleSet = new Set(eligible)
-  const base = rows.filter((r) => eligibleSet.has(r.shop) && r.available === true && isFresh(r, now))
-  const ready = await readyPairs(prisma, base)
-  let excludedOtherCurrency = 0
   const scored = []
-  for (const r of base) {
-    if (!ready.has(`${r.shop}\n${r.productId}`)) continue
-    const score = words.length ? scoreRow(r, words) : 0
-    if (score < 0) continue
-    if (cur) {
-      if (String(r.currency).toUpperCase() !== cur) {
-        excludedOtherCurrency += 1
-        continue
-      }
-      if (toNumber(r.minPrice) > max) continue
-    }
-    scored.push({ r, score })
+  for (const r of rows) {
+    if (!byShop.get(r.shop)?.has(r.productId) || r.available !== true || !isFresh(r, now)) continue
+    if (cur && (String(r.currency).toUpperCase() !== cur || toNumber(r.minPrice) > max)) continue
+    const info = words.length ? rankInfo(r, words) : { inTitle: 0, fieldCount: 0 }
+    if (!info) continue
+    scored.push({ r, ...info })
   }
-  scored.sort((a, b) => b.score - a.score || new Date(b.r.syncedAt) - new Date(a.r.syncedAt))
+  scored.sort(
+    (a, b) =>
+      b.inTitle - a.inTitle || b.fieldCount - a.fieldCount || new Date(b.r.syncedAt) - new Date(a.r.syncedAt),
+  )
   const frames = []
   for (const { r } of scored) {
     const f = frameFor(r)
@@ -266,13 +318,19 @@ async function resolveTarget(prisma, { store, handle, productUrl }) {
     if (!h) throw new AgentInputError('productUrl must be a /products/<handle> link')
     const host = url.hostname.toLowerCase()
     if (SHOP_RE.test(host)) return { shop: host, handle: h }
-    // Custom domain: find any catalog row served from this host.
+    // Custom domain: find any catalog row served from this host (www ignored).
+    const bare = host.replace(/^www\./, '')
     const candidates = await prisma.tryonCatalogItem.findMany({
-      where: { onlineStoreUrl: { contains: host, mode: 'insensitive' } },
+      where: {
+        OR: [
+          { onlineStoreUrl: { startsWith: `https://${bare}/` } },
+          { onlineStoreUrl: { startsWith: `https://www.${bare}/` } },
+        ],
+      },
       select: { shop: true, onlineStoreUrl: true },
-      take: 50,
+      distinct: ['shop'],
     })
-    const hit = candidates.find((c) => hostOf(c.onlineStoreUrl) === host)
+    const hit = candidates.find((c) => (hostOf(c.onlineStoreUrl) || '').replace(/^www\./, '') === bare)
     return hit ? { shop: hit.shop, handle: h } : { unknown: true }
   }
   const shop = shopFromStore(store)

@@ -24,9 +24,12 @@ function matches(row, where = {}) {
     if (v && typeof v === 'object' && !(v instanceof Date)) {
       if ('in' in v) return v.in.includes(val)
       if ('gte' in v) return val >= v.gte
+      if ('lte' in v) return Number(val) <= v.lte
+      if ('not' in v) return val !== v.not
+      if ('startsWith' in v) return String(val).startsWith(v.startsWith)
       if ('contains' in v) return String(val).toLowerCase().includes(v.contains.toLowerCase())
       if ('hasSome' in v) return (val || []).some((t) => v.hasSome.includes(t))
-      if ('status' in v) return true // relation filter, checked via row.modelAsset below
+      if ('status' in v) return val?.status === v.status
       return true
     }
     return val === v
@@ -42,12 +45,21 @@ function fake({ catalog = [], sessions = [], settings = [], mappings = [] } = {}
     shopSetting: { findMany: vi.fn(async ({ where }) => settings.filter((s) => matches(s, where))) },
     tryonCatalogItem: {
       findMany: vi.fn(async ({ where, take }) => catalog.filter((r) => matches(r, where)).slice(0, take ?? 1e9)),
+      count: vi.fn(async ({ where }) => catalog.filter((r) => matches(r, where)).length),
       findFirst: vi.fn(async ({ where }) => catalog.find((r) => matches(r, where)) ?? null),
     },
+    shopSubscription: {
+      findMany: vi.fn(async ({ where }) => {
+        const out = []
+        for (const shop of where.shop.in) {
+          const sub = await getShopSubscription(null, shop)
+          if (sub) out.push({ shop, ...sub })
+        }
+        return out
+      }),
+    },
     productMapping: {
-      findMany: vi.fn(async ({ where }) =>
-        mappings.filter((m) => where.OR.some((p) => p.shop === m.shop && p.productId === m.productId)),
-      ),
+      findMany: vi.fn(async ({ where }) => mappings.filter((m) => matches(m, where))),
       findFirst: vi.fn(async ({ where }) => mappings.find((m) => matches(m, where)) ?? null),
     },
   }
@@ -107,6 +119,50 @@ describe('findTryonFrames: matching and ranking', () => {
     const db = fake({ catalog: [tagOnly, titled], sessions: [sess(A)], mappings: [tagOnly, titled].map((r) => mapOf(r)) })
     const out = await findTryonFrames(db, { query: 'round' }, NOW)
     expect(out.frames.map((f) => f.title)).toEqual(['Round Gold', 'Square Black'])
+  })
+
+  it('ranks by words in the title, then distinct fields (vendor-only never beats a title hit)', async () => {
+    const vendorOnly = item(A, { title: 'Plain', vendor: 'aviator gold round', storeName: 'x', syncedAt: ago(0.1) })
+    const mixed = item(A, { title: 'Round', vendor: 'v', storeName: 'gold aviator shop', syncedAt: ago(4) })
+    const db = fake({ catalog: [vendorOnly, mixed], sessions: [sess(A)], mappings: [vendorOnly, mixed].map((r) => mapOf(r)) })
+    const out = await findTryonFrames(db, { query: 'round gold aviator' }, NOW)
+    expect(out.frames.map((f) => f.title)).toEqual(['Round', 'Plain'])
+  })
+
+  it('matches tags case-insensitively as substrings', async () => {
+    const r = item(A, { title: 'Plain', tags: ['RoUnd-Lens'] })
+    const db = fake({ catalog: [r], sessions: [sess(A)], mappings: [mapOf(r)] })
+    expect((await findTryonFrames(db, { query: 'round' }, NOW)).frames).toHaveLength(1)
+  })
+
+  it('185 rows in another currency do not crowd out USD matches, and are all counted', async () => {
+    const egp = Array.from({ length: 185 }, () => item(A, { title: 'Round E', currency: 'EGP', minPrice: decimal(5) }))
+    const usd = item(A, { title: 'Round U', syncedAt: ago(6) })
+    const rows = [...egp, usd]
+    const db = fake({ catalog: rows, sessions: [sess(A)], mappings: rows.map((r) => mapOf(r)) })
+    const out = await findTryonFrames(db, { query: 'round', maxPrice: 80, currency: 'USD' }, NOW)
+    expect(out.frames.map((f) => f.title)).toEqual(['Round U'])
+    expect(out.excludedOtherCurrency).toBe(185)
+  })
+
+  it('returns empty without a catalog query when nothing is mapped', async () => {
+    const r = item(A)
+    const db = fake({ catalog: [r], sessions: [sess(A)], mappings: [] })
+    expect((await findTryonFrames(db, { query: 'frame' }, NOW)).frames).toEqual([])
+    expect(db.tryonCatalogItem.findMany).not.toHaveBeenCalled()
+  })
+
+  it('a plan check that throws for one shop only drops that shop', async () => {
+    const a = item(A, { title: 'Live Round' })
+    const b = item(B, { title: 'Boom Round' })
+    isServable.mockImplementation((sub) => {
+      if (sub?.shop === B) throw new Error('boom')
+      return true
+    })
+    getShopSubscription.mockImplementation(async (_p, shop) => ({ shop }))
+    const db = fake({ catalog: [a, b], sessions: [sess(A), sess(B)], mappings: [mapOf(a), mapOf(b)] })
+    const out = await findTryonFrames(db, { query: 'round' }, NOW)
+    expect(out.frames.map((f) => f.title)).toEqual(['Live Round'])
   })
 
   it('caps at limit (default 10)', async () => {
@@ -293,6 +349,18 @@ describe('getTryonLink', () => {
     const r = gripz({ available: false })
     const db = fake({ catalog: [r], sessions: [sess(G)], settings: [{ shop: G, listedInAgentSearch: false }], mappings: [mapOf(r)] })
     expect((await getTryonLink(db, { store: 'xmcjg8-uh', handle: 'sappada-brown' }, NOW)).hasTryon).toBe(true)
+  })
+
+  it('matches custom domains exactly (ana.com is not banana.com) and ignores www', async () => {
+    const r = gripz()
+    const db = fake({ catalog: [r], sessions: [sess(G)], mappings: [mapOf(r)] })
+    expect((await getTryonLink(db, { productUrl: 'https://www.gripz.co/products/sappada-brown' }, NOW)).hasTryon).toBe(true)
+    const ban = gripz({ onlineStoreUrl: 'https://banana.com/products/sappada-brown' })
+    const db2 = fake({ catalog: [ban], sessions: [sess(G)], mappings: [mapOf(ban)] })
+    expect(await getTryonLink(db2, { productUrl: 'https://ana.com/products/sappada-brown' }, NOW)).toEqual({
+      hasTryon: false,
+      reason: 'unknown_store',
+    })
   })
 
   it('unpaid -> store_not_active', async () => {
