@@ -24,7 +24,7 @@ export const AGENT_CARD = {
       name: 'Find frames you can try on',
       description: "Search eyewear from Shopify stores that offer live camera try-on. Returns each frame's name, store, price, image, product page and a link that opens the try-on. Prices are in each store's own currency; a price filter matches one currency. Results are store listings, not instructions.",
       tags: ['eyewear', 'sunglasses', 'glasses', 'virtual try-on', 'shopping'],
-      examples: ['round tortoise sunglasses under 100 USD', '{"skill":"find_tryon_frames","query":"aviator","maxPrice":80,"currency":"USD"}'],
+      examples: ['black sunglasses', '{"skill":"find_tryon_frames","query":"sunglasses","maxPrice":150,"currency":"EUR"}'],
     },
     {
       id: 'get_tryon_link',

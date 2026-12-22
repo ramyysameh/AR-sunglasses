@@ -8,7 +8,7 @@ vi.mock('../app/billing.server.js', () => ({
 
 import { hasFreeAccess, isServable, getShopSubscription } from '../app/billing.server.js'
 import { shopperLinkUrl } from '../app/shopperLink.js'
-import { handleA2aRequest, cleanTextQuery } from '../app/a2aProtocol.server.js'
+import { handleA2aRequest, cleanTextQuery, AGENT_CARD } from '../app/a2aProtocol.server.js'
 import { findTryonFrames, getTryonLink, AgentInputError, clearAgentSearchCache } from '../app/agentSearch.server.js'
 
 const NOW = new Date('2026-12-23T12:00:00Z')
@@ -483,13 +483,27 @@ describe('A2A text queries end to end', () => {
   const send = (parts, db) =>
     handleA2aRequest({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { role: 'ROLE_USER', messageId: 'm', parts } } }, { prisma: db, now: NOW })
 
-  it("the card's text example finds a Round Tortoise frame", async () => {
+  it('a sentence with filler and price words finds a Round Tortoise frame', async () => {
     const r = item(A, { title: 'Round Tortoise', tags: ['sunglasses'] })
     const other = item(A, { title: 'Square Black' })
     const db = fake({ catalog: [r, other], sessions: [sess(A)], mappings: [r, other].map((x) => mapOf(x)) })
     const { json } = await send([{ text: 'round tortoise sunglasses under 100 USD' }], db)
     expect(json.result.message.parts[1].data.frames.map((f) => f.title)).toEqual(['Round Tortoise'])
     expect(json.result.message.parts[0].text).toMatch(/^Found 1 frame/)
+  })
+
+  it("the card's examples both find frames", async () => {
+    const [textEx, dataEx] = AGENT_CARD.skills.find((s) => s.id === 'find_tryon_frames').examples
+    const black = item(A, { title: 'Sappada Black', currency: 'EUR', minPrice: decimal(99), maxPrice: decimal(99) })
+    const brown = item(A, { title: 'Sappada Brown', currency: 'EUR', minPrice: decimal(99), maxPrice: decimal(99) })
+    const db = fake({ catalog: [black, brown], sessions: [sess(A)], mappings: [black, brown].map((x) => mapOf(x)) })
+    const t = await send([{ text: textEx }], db)
+    expect(t.json.result.message.parts[1].data.frames.map((f) => f.title)).toEqual(['Sappada Black'])
+    clearAgentSearchCache()
+    const { skill, ...data } = JSON.parse(dataEx)
+    expect(skill).toBe('find_tryon_frames')
+    const d = await send([{ data: { skill, ...data }, mediaType: 'application/json' }], db)
+    expect(d.json.result.message.parts[1].data.frames).toHaveLength(2)
   })
 
   it('a text of only filler returns the most recent frames', async () => {
