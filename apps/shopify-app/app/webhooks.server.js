@@ -69,6 +69,9 @@ export async function purgeShopData(prisma, shop) {
   await prisma.photoTryonOff.deleteMany({ where: { shop } })
   // OpenAI token counts per call; no foreign keys.
   await prisma.openAiUsage.deleteMany({ where: { shop } })
+  // Anonymous daily try-on page visit counts (shop, day, source, count); no foreign keys.
+  // Guarded by the shop check at the top, like every neighbour.
+  await prisma.tryonPageVisit.deleteMany({ where: { shop } })
   // Connected AI assistants (MCP grants and unused sign-in codes); no foreign keys.
   await deleteShopMcpData(prisma, shop)
 

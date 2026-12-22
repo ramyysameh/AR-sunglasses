@@ -106,6 +106,15 @@
 {% endif %}
 {% assign photo_dialog_id = dialog_id | append: '-photo' %}
 
+{% comment %}
+  The public shopper try-on page for this product, on the app's own domain.
+  The live Try-on control links to it, so open-in-new-tab and shopping agents
+  reach a working page; a plain click still opens the dialog right here (see
+  the script). Keep the path and the size / utm_source names in step with the
+  app's /try route. One line: capture keeps every character.
+{% endcomment %}
+{% capture tryon_page_url %}{{ app_origin }}/try/{{ shop.permanent_domain | remove: '.myshopify.com' }}/{{ product.handle }}{% endcapture %}
+
 {% if tryon_enabled or photo_tryon %}
 <div
   class="{{ root_classes | strip }}{% if variant_off %} ar-tryon--variant-off{% endif %}{% if photo_tryon %} ar-tryon--has-photo{% endif %}"
@@ -133,7 +142,12 @@
     </p>
   {% endif %}
   {% if tryon_enabled %}
-  <button class="ar-tryon__open" type="button" commandfor="{{ dialog_id }}" command="show-modal">
+  {% comment %}
+    A link, not a button: commandfor/command only work on <button>, so the
+    script opens the dialog named in data-ar-tryon-dialog on a plain click or
+    Space, and modified clicks follow the href to the shopper try-on page.
+  {% endcomment %}
+  <a class="ar-tryon__open" rel="nofollow" aria-haspopup="dialog" href="{{ tryon_page_url }}?utm_source=store{% if gscale != 1 %}&size={{ gscale }}{% endif %}" data-ar-tryon-dialog="{{ dialog_id }}">
     {% unless settings.show_icon == false %}
     <svg class="ar-tryon__open-icon" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M14.5 4 16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l1.5-3h5Z"></path>
@@ -141,7 +155,7 @@
     </svg>
     {% endunless %}
     <span>{{ button_label | escape }}</span>
-  </button>
+  </a>
 
   <dialog id="{{ dialog_id }}" class="ar-tryon__dialog" aria-label="Sunglasses virtual try-on">
     <button class="ar-tryon__close" type="button" aria-label="Close try-on" commandfor="{{ dialog_id }}" command="close">
@@ -202,6 +216,53 @@
       window.__arTryonWired = true
       const nativeCommands = 'command' in HTMLButtonElement.prototype
       let laterVariantSync = () => {}
+      // Each control names its own dialog (the block can hold two: live and
+      // photo try-on), so follow its name rather than taking the first one.
+      // Buttons use commandfor; the live try-on link uses data-ar-tryon-dialog.
+      const dialogFor = (trigger) => {
+        const root = trigger.closest('.ar-tryon')
+        const targetId = typeof trigger.getAttribute === 'function' &&
+          (trigger.getAttribute('commandfor') || trigger.getAttribute('data-ar-tryon-dialog'))
+        const named = targetId ? document.getElementById(targetId) : null
+        return named && typeof named.showModal === 'function'
+          ? named
+          : root && root.querySelector('.ar-tryon__dialog')
+      }
+      // The live try-on control is a link to the shopper try-on page. Invoker
+      // Commands never apply to a link, so in every browser a plain click (or
+      // Space) opens its dialog here instead of following the href. If there
+      // is no dialog the event is left alone and the link simply navigates.
+      const tryonLink = (event) => event.target instanceof Element
+        ? event.target.closest('a.ar-tryon__open')
+        : null
+      const openFromLink = (event, link) => {
+        const dialog = dialogFor(link)
+        if (!dialog) return
+        event.preventDefault()
+        // Some themes bind their own click handlers to every a[href] (page
+        // transitions) and navigate themselves; this runs first, on window in
+        // the capture phase, and keeps the click from reaching them.
+        event.stopPropagation()
+        if (!dialog.open) dialog.showModal()
+      }
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('click', (event) => {
+          const link = tryonLink(event)
+          if (!link) return
+          // Ctrl/Cmd/Shift/Alt or a non-primary button means "open the page
+          // elsewhere" (new tab, window, download): let the browser follow it.
+          if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+          openFromLink(event, link)
+        }, true)
+        // A button opens on Space; a link does not (Enter on a link already
+        // fires click). Keep the control working the same from the keyboard.
+        window.addEventListener('keydown', (event) => {
+          if (event.key !== ' ' && event.key !== 'Spacebar') return
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+          const link = tryonLink(event)
+          if (link) openFromLink(event, link)
+        }, true)
+      }
       document.addEventListener('click', (event) => {
         // A click can be a variant swatch: re-check the variant scope (below).
         laterVariantSync()
@@ -209,15 +270,10 @@
         const trigger = event.target instanceof Element
           ? event.target.closest('.ar-tryon__open, .ar-tryon__close')
           : null
-        if (!trigger) return
-        // Each button names its own dialog (the block can hold two: live and
-        // photo try-on), so follow commandfor rather than taking the first one.
-        const root = trigger.closest('.ar-tryon')
-        const targetId = typeof trigger.getAttribute === 'function' && trigger.getAttribute('commandfor')
-        const named = targetId ? document.getElementById(targetId) : null
-        const dialog = named && typeof named.showModal === 'function'
-          ? named
-          : root && root.querySelector('.ar-tryon__dialog')
+        // The link is handled above; a click on it that gets here is one the
+        // browser should follow (modifier key, middle button).
+        if (!trigger || tryonLink(event)) return
+        const dialog = dialogFor(trigger)
         if (!dialog) return
         if (trigger.classList.contains('ar-tryon__close')) dialog.close()
         else if (!dialog.open) dialog.showModal()
@@ -387,6 +443,7 @@
      original default so the button still renders if one is missing. */
   .ar-tryon__open {
     display: inline-flex;
+    box-sizing: border-box;
     align-items: center;
     justify-content: center;
     gap: 0.65rem;
@@ -403,6 +460,8 @@
     line-height: 1.2;
     letter-spacing: 0;
     text-transform: none;
+    text-align: center;
+    text-decoration: none;
     cursor: pointer;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
     transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 120ms ease;
@@ -438,6 +497,23 @@
   }
   .ar-tryon__open--photo {
     margin-top: 10px;
+  }
+  /* The live try-on control is a link. Themes style links (a:hover,
+     a:visited, `.rte a` ...) with selectors that out-rank a single class, so
+     pin its label colour and underline in every state, the same colours the
+     rules above give a button: label colour filled, button colour outlined. */
+  .ar-tryon a.ar-tryon__open,
+  .ar-tryon a.ar-tryon__open:hover,
+  .ar-tryon a.ar-tryon__open:visited,
+  .ar-tryon a.ar-tryon__open:focus {
+    color: var(--ar-tryon-label, #ffffff);
+    text-decoration: none;
+  }
+  .ar-tryon.ar-tryon--outline a.ar-tryon__open,
+  .ar-tryon.ar-tryon--outline a.ar-tryon__open:hover,
+  .ar-tryon.ar-tryon--outline a.ar-tryon__open:visited,
+  .ar-tryon.ar-tryon--outline a.ar-tryon__open:focus {
+    color: var(--ar-tryon-color, #171717);
   }
   /* No live try-on on this product: the photo button is the only one. */
   .ar-tryon__open--photo.ar-tryon__open--solo {
@@ -611,4 +687,35 @@
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
   }
 </style>
+
+{% comment %}
+  Points shopping agents at the public try-on page, merged into the theme's
+  Product node by @id. Embed only, so a page with both the block and the embed
+  says it once; never in the theme editor. Outside the root and after the
+  script above, which finds its root as the element right before it.
+  The target is the link's URL without utm_source (agents are not the store).
+{% endcomment %}
+{% if tryon_enabled and placement == 'embed' %}
+{% unless request.design_mode %}
+{% assign tryon_ld_id = request.origin | append: product.url | append: '#product' %}
+{% capture tryon_ld_target %}{{ tryon_page_url }}{% if gscale != 1 %}?size={{ gscale }}{% endif %}{% endcapture %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@id": {{ tryon_ld_id | json }},
+  "potentialAction": {
+    "@type": "ViewAction",
+    "name": "Virtual try-on with your camera",
+    "description": "See this frame on your own face, live, in the browser. No app needed.",
+    "target": {{ tryon_ld_target | json }},
+    "provider": {
+      "@type": "Organization",
+      "name": "AR Try-on by Zendo Labs",
+      "url": "https://zendolabs.org/ar-try-on/"
+    }
+  }
+}
+</script>
+{% endunless %}
+{% endif %}
 {% endif %}

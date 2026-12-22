@@ -7,6 +7,8 @@ import { listMappings } from './models.server'
 import { fetchProductsByIds } from './products.server'
 import { fetchProductImages } from './productPhotos.server'
 import { isOnTheme, needsFitReview, productStatus } from './tryonStatus.server'
+import { shopperLinkUrl } from './shopperLink'
+import { tryonPageVisits30d } from './tryonPageVisits.server'
 import { previewUrl } from './adminLinks.server'
 import { signPreviewToken } from './previewToken.server'
 import { handleProductAction } from './productActions.server'
@@ -111,16 +113,17 @@ export function buildMcpServer({ shop, admin, engineUrl, planActive }) {
 
   server.registerTool('get_store_status', {
     title: 'Store status',
-    description: "The store's AR Try-on plan, how many try-on products and AI models it has used and has left, whether try-on is live for shoppers, and links to choose a plan.",
+    description: "The store's AR Try-on plan, how many try-on products and AI models it has used and has left, whether try-on is live for shoppers, how many times shoppers opened the store's try-on pages in the last 30 days (by source), and links to choose a plan.",
     inputSchema: {},
     annotations: { title: 'Store status', readOnlyHint: true, openWorldHint: false },
   }, guarded('get_store_status', async () => {
     const { planName, paid } = await plan()
-    const [mappings, modelCount, allowance, starts] = await Promise.all([
+    const [mappings, modelCount, allowance, starts, shopperVisits30d] = await Promise.all([
       prisma.productMapping.findMany({ where: { shop }, select: { blockSeenAt: true, lastSeenLiveAt: true } }),
       prisma.modelAsset.count({ where: { shop } }),
       getAllowance(prisma, shop, planName),
       remainingStarts(prisma, shop),
+      tryonPageVisits30d(prisma, shop),
     ])
     const usage = planUsage({ planName, used: mappings.length, shop })
     return ok({
@@ -142,13 +145,14 @@ export function buildMcpServer({ shop, admin, engineUrl, planActive }) {
         limits: { perDay: LIMITS.perDay, perWeek: LIMITS.perWeek, runningAtOnce: LIMITS.running },
       },
       liveOnStorefront: mappings.some((m) => isOnTheme(m)),
+      shopperVisits30d,
       pricingUrl: pricingUrlFor(shop),
     })
   }))
 
   server.registerTool('list_tryon_products', {
     title: 'Try-on products',
-    description: 'Products that have try-on, with their 3D model, which variants it covers, and status (live, not on theme yet, or the fit needs review).',
+    description: 'Products that have try-on, with their 3D model, which variants it covers, and status (live, not on theme yet, or the fit needs review). Each product includes the public shopper try-on link.',
     inputSchema: {},
     annotations: { title: 'Try-on products', readOnlyHint: true, openWorldHint: false },
   }, gated('list_tryon_products', async () => {
@@ -163,10 +167,18 @@ export function buildMcpServer({ shop, admin, engineUrl, planActive }) {
     return ok({
       products: mappings.map((m) => {
         const product = products.get(m.productId)
+        const handle = product?.handle ?? m.productHandle ?? null
+        let shopperLink = null
+        try {
+          shopperLink = handle ? shopperLinkUrl(shop, handle) : null
+        } catch {
+          shopperLink = null
+        }
         return {
           productId: m.productId,
           title: product?.title ?? null,
-          handle: product?.handle ?? m.productHandle ?? null,
+          handle,
+          shopperLink,
           modelId: m.modelAssetId,
           modelName: m.modelAsset?.label ?? m.modelAsset?.filename ?? null,
           variants: m.variantIds?.length ? m.variantIds : 'all',

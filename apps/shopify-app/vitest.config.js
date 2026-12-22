@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config'
 import { loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => ({
+  // The app build uses the automatic JSX runtime; match it so .jsx renders in tests.
+  esbuild: { jsx: 'automatic' },
   test: {
     environment: 'node',
     include: ['test/**/*.test.js'],

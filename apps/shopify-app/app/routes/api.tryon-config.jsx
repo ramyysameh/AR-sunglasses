@@ -84,7 +84,9 @@ export const loader = async ({ request }) => {
     // and not proof of a live storefront block.
     return Response.json(cfg, { headers: { 'Cache-Control': 'private, no-store' } })
   }
-  if (url.searchParams.get('src') !== 'preview') {
+  // src=page is the public shopper page (/try/...): also not a theme sighting.
+  const srcParam = url.searchParams.get('src')
+  if (srcParam !== 'preview' && srcParam !== 'page') {
     try {
       await recordTryonSeen(db, shop, productId)
     } catch (e) {

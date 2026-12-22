@@ -9,6 +9,7 @@ import ProductOperationsList, {
   primaryActionFor,
   statusDetails,
 } from '../app/components/ProductOperationsList.jsx'
+import ShopperVisitsLine, { visitsLineText } from '../app/components/ShopperVisitsLine.jsx'
 import { workspaceGuide } from '../app/workspace.server.js'
 
 global.React = React
@@ -515,5 +516,69 @@ describe('unpaid (Preview) shops are not called Live', () => {
     }))
     expect(html).toContain('Preview only (1)')
     expect(html).not.toContain('Live (1)')
+  })
+})
+
+describe('shopper link and visits (merchant view)', () => {
+  const LINK = 'https://ar-sunglasses-tryon.vercel.app/try/demo/round-black'
+  const render = (mappings, extra = {}) => renderToStaticMarkup(React.createElement(ProductOperationsList, {
+    mappings,
+    pricingUrl: '/plans',
+    ...extra,
+    onPreview: vi.fn(),
+    onChangeModel: vi.fn(),
+    onRemove: vi.fn(),
+  }))
+
+  it('shows "Shopper link" and a plain Copy button when the row has a link', () => {
+    const html = render([{ ...rows[0], shopperLink: LINK }])
+    expect(html).toContain('Shopper link')
+    expect(html).toContain(LINK)
+    expect(html).toMatch(/<button[^>]*type="button"[^>]*>Copy<\/button>/)
+  })
+
+  it('notes "Works once a plan is chosen" only for an unpaid (Preview) shop', () => {
+    const row = [{ ...rows[0], shopperLink: LINK }]
+    expect(render(row, { paid: false })).toContain('Works once a plan is chosen')
+    expect(render(row, { paid: true })).not.toContain('Works once a plan is chosen')
+    expect(render(row)).not.toContain('Works once a plan is chosen')
+  })
+
+  it('shows neither the label nor Copy when the product has no link', () => {
+    const html = render([{ ...rows[0], shopperLink: null }, rows[1]])
+    expect(html).not.toContain('Shopper link')
+    expect(html).not.toContain('>Copy<')
+  })
+
+  it('wires Copy through a plain button, never onClick on an s-* element', () => {
+    const src = readFileSync(new URL('../app/components/ShopperLinkCopy.jsx', import.meta.url), 'utf8')
+    expect(src).toContain('navigator.clipboard.writeText')
+    expect(src).not.toMatch(/<s-[a-z-]+[^>]*onClick/)
+  })
+
+  it('writes the link to the clipboard and shows "Copied"', async () => {
+    const { copyShopperLink } = await import('../app/components/ShopperLinkCopy.jsx')
+    const writeText = vi.fn().mockResolvedValue()
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    await expect(copyShopperLink(LINK)).resolves.toBe(true)
+    expect(writeText).toHaveBeenCalledWith(LINK)
+    writeText.mockRejectedValue(new Error('denied'))
+    await expect(copyShopperLink(LINK)).resolves.toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('words the visits line with top sources and friendly names', () => {
+    expect(visitsLineText({ total: 111, bySource: { store: 70, chatgpt: 41 } }))
+      .toBe('Try-on page visits, last 30 days: 111 (your product pages 70, ChatGPT 41)')
+    expect(visitsLineText({ total: 5, bySource: { direct: 5 } }))
+      .toBe('Try-on page visits, last 30 days: 5 (direct 5)')
+  })
+
+  it('hides the visits line when there are no visits', () => {
+    expect(visitsLineText({ total: 0, bySource: {} })).toBeNull()
+    expect(visitsLineText(undefined)).toBeNull()
+    expect(renderToStaticMarkup(React.createElement(ShopperVisitsLine, { visits: { total: 0, bySource: {} } }))).toBe('')
+    expect(renderToStaticMarkup(React.createElement(ShopperVisitsLine, { visits: { total: 3, bySource: { chatgpt: 3 } } })))
+      .toContain('Try-on page visits, last 30 days: 3 (ChatGPT 3)')
   })
 })

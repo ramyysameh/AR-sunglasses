@@ -111,6 +111,23 @@ describe('purgeShopData', () => {
     ])
   })
 
+  it('deletes the shop\'s anonymous page-visit rows and leaves other shops\'', async () => {
+    const day = new Date('2026-12-23T00:00:00.000Z')
+    await prisma.tryonPageVisit.createMany({
+      data: [
+        { shop: shopA, day, source: 'chatgpt', count: 3 },
+        { shop: shopB, day, source: 'chatgpt', count: 5 },
+      ],
+    })
+    try {
+      await purgeShopData(prisma, shopA)
+      expect(await prisma.tryonPageVisit.count({ where: { shop: shopA } })).toBe(0)
+      expect(await prisma.tryonPageVisit.count({ where: { shop: shopB } })).toBe(1)
+    } finally {
+      await prisma.tryonPageVisit.deleteMany({ where: { shop: { in: [shopA, shopB] } } })
+    }
+  })
+
   it('is idempotent — a second purge succeeds', async () => {
     await seed(shopA, [`${tag}/a1.glb`])
     await purgeShopData(prisma, shopA)

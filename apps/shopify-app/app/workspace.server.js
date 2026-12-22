@@ -7,6 +7,8 @@ import { signPreviewToken } from './previewToken.server.js'
 import { listMappings } from './models.server.js'
 import { planUsage } from './planUsage.server.js'
 import { fetchProductsByIds } from './products.server.js'
+import { shopperLinkUrl } from './shopperLink.js'
+import { tryonPageVisits30d } from './tryonPageVisits.server.js'
 import { publishMappings } from './tryonMetafield.server.js'
 import { isOnTheme, productStatus } from './tryonStatus.server.js'
 import {
@@ -34,14 +36,26 @@ async function isFreeModelConsumed(shop) {
   }
 }
 
+// The public shopper page for a product, or null when the handle or shop is
+// not usable (shopperLinkUrl throws on bad input).
+function shopperLinkFor(shop, handle) {
+  if (!handle) return null
+  try {
+    return shopperLinkUrl(shop, handle)
+  } catch {
+    return null
+  }
+}
+
 export async function loadWorkspace({ admin, shop, engineUrl }) {
   // Unpaid shops get the full workspace on the Preview tier (one product).
   const { planName, paid, intro } = await getAdminPlan(admin, shop)
 
-  const [rawMappings, assets, freeModelUsed] = await Promise.all([
+  const [rawMappings, assets, freeModelUsed, shopperVisits30d] = await Promise.all([
     listMappings(prisma, shop),
     prisma.modelAsset.findMany({ where: { shop }, orderBy: { createdAt: 'desc' } }),
     paid ? false : isFreeModelConsumed(shop),
+    tryonPageVisits30d(prisma, shop),
   ])
 
   try {
@@ -74,6 +88,7 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
       status,
       merchantStatus,
       themeUrl: embedUrl,
+      shopperLink: shopperLinkFor(shop, product?.handle ?? mapping.productHandle),
     }
 
     try {
@@ -114,6 +129,7 @@ export async function loadWorkspace({ admin, shop, engineUrl }) {
     // Half-price first-month plan state, or null: drives IntroPlanBanner.
     intro: intro ?? null,
     freeModelUsed,
+    shopperVisits30d,
     pricingUrl: pricingUrlFor(shop),
   }
 }

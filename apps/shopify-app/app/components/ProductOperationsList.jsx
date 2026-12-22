@@ -1,5 +1,6 @@
 /* eslint-disable react/prop-types -- plain JSX component, no PropTypes library in use */
 import StatusBadge from './StatusBadge'
+import ShopperLinkCopy from './ShopperLinkCopy'
 import TopLevelAdminAction from './TopLevelAdminAction'
 import { variantScopeLabel } from '../variantScope'
 
@@ -212,6 +213,7 @@ export default function ProductOperationsList({
                         {variantScopeLabel(mapping.variantIds, mapping.product?.totalVariants)}
                       </s-text>
                     )}
+                    {mapping.shopperLink && <ShopperLinkCopy link={mapping.shopperLink} paid={paid} />}
                   </s-stack>
                 </s-stack>
               </s-table-cell>
