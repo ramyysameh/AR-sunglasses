@@ -5,6 +5,7 @@ import { deleteMappingWithRecovery } from './productMappingRecovery.server'
 import { getAdminPlan, planLimit, PREVIEW_PLAN } from './billing.server'
 import { resolveVariantScope } from './productVariants.server'
 import { parseVariantIdsField } from './variantScope'
+import { syncCatalogItemSafely } from './catalogSync.server.js'
 
 // The variants the merchant picked, checked against Shopify. `variantIds: null`
 // when the form had no variant field (Change model), so the stored scope stays.
@@ -61,6 +62,8 @@ export async function handleProductAction({ request, admin, shop }) {
       console.error('mapProductToModel failed', e)
       return { error: "That model isn't available any more. Pick another one." }
     }
+    // Keep the agent-facing try-on catalog in step. Never changes the result.
+    await syncCatalogItemSafely(admin, prisma, shop, productId)
     // The mapping is committed; now project it onto the storefront. The block
     // renders only where this metafield exists, so a failure here means a
     // mapping visible in the admin but not on the product page.
