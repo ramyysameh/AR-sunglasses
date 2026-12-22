@@ -71,9 +71,9 @@ export default function Privacy() {
         which creates the edited picture; OpenAI handles them under its own
         privacy policy. We do not store the uploaded photo or the result: they
         exist only in memory while the request is processed. To enforce daily
-        limits we keep, for up to two days, a salted one-way hash of the
-        shopper&rsquo;s IP address (not the address itself), the store, and a
-        timestamp. This feature is off unless the store has it enabled.
+        limits we keep a salted one-way hash of the shopper&rsquo;s IP address
+        (not the address itself), the store, and a timestamp. These records are
+        deleted after about two days, the next time the feature is used. This feature is off unless the store has it enabled.
       </p>
 
       <h2>AI assistants (MCP)</h2>
@@ -125,11 +125,11 @@ export default function Privacy() {
         Under the GDPR and similar laws you may request access to, correction of,
         deletion of, or a portable copy of your personal data. Contact us at{" "}
         <a href={`mailto:${CONTACT}`}>{CONTACT}</a> and we will respond within 30
-        days. Shoppers who submit a request through Shopify should note that we
-        hold no personal data about shoppers to return or erase, apart from the
-        anonymous daily visit counts and, for stores that use photo try-on, the
-        short-lived hashed address records described above, which cannot be
-        linked back to a person.
+        days. Shoppers who submit a request through Shopify should note that,
+        apart from the anonymous daily visit counts, we hold nothing about
+        shoppers except, for stores that use photo try-on, the short-lived
+        hashed address records described above, which we use only to enforce
+        daily limits. You can ask us to delete them.
       </p>
 
       <h2>Contact</h2>

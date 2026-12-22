@@ -50,7 +50,10 @@ describe("privacy page", () => {
     expect(text).toContain("are sent to OpenAI");
     expect(text).toContain("We do not store the uploaded photo or the result");
     expect(text).toContain("a salted one-way hash of the shopper's IP address");
-    expect(text).toContain("for up to two days");
+    expect(text).toContain("deleted after about two days, the next time the feature is used");
+    expect(text).not.toContain("for up to two days");
+    expect(text).not.toContain("cannot be linked back to a person");
+    expect(text).toContain("which we use only to enforce daily limits. You can ask us to delete them.");
   });
 
   it("carries the release date", () => {
