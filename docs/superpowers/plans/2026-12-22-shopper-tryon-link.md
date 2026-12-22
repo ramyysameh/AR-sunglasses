@@ -2,10 +2,12 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Every try-on product on a paying store gets a public try-on page at `https://<store>/apps/try-on/<handle>`. Product pages point agents at it (JSON-LD plus a real link). Visits are counted anonymously, and merchants can copy the link.
+> **Revised 2026-12-22 after the Task 0 spike:** an app proxy needs the `write_app_proxy` scope, which every installed store would have to approve. The owner chose to host the page on our own domain (spec section "Revision: our own domain"). Task 0 is done. Tasks 1–2 are done and still valid. Tasks 3–7 below are the revised versions.
+
+**Goal:** Every try-on product on a paying store gets a public try-on page at `https://ar-sunglasses-tryon.vercel.app/try/<store>/<handle>`. Product pages point agents at it (JSON-LD plus a real link). Visits are counted anonymously, and merchants can copy the link.
 
 **Architecture:**
-- A Shopify app proxy forwards `/apps/try-on/*` to a new React Router route. The route verifies the signature, checks plan, product and mapping, counts the visit, and returns `application/liquid` that Shopify renders inside the store's theme.
+- A public React Router route `try.$store.$handle.jsx` on our Vercel app. It checks install, plan, product and mapping, counts the visit, and server-renders our own try-on page, with "Buy at <store>" going to the store's cart permalink.
 - The theme app extension (`tryon_core.liquid`) adds the JSON-LD (embed placement only) and turns the Try-on control into a link that still opens the dialog.
 - Shared pure helpers build links and classify sources. One new Prisma table holds daily counts.
 
@@ -19,35 +21,34 @@ All paths below are relative to `apps/shopify-app/` unless they start with `docs
 
 ## Global Constraints
 
-- **Proxy config:**
-  - `[app_proxy] prefix = "apps"`, `subpath = "try-on"`, `url = "/proxy/try-on"`.
-  - Links the page builds for itself use the `path_prefix` query parameter, never a hard-coded `/apps/try-on`.
-  - Every proxy request goes through `authenticate.public.appProxy(request)`. No session or failed verification gives 401.
+- **Page URL:** `https://ar-sunglasses-tryon.vercel.app/try/<store>/<handle>`, where `<store>` is the myshopify subdomain (shop = `<store>.myshopify.com`). Route file `app/routes/try.$store.$handle.jsx`. Public, with no Shopify auth. No app proxy, no new scope.
 - **Plan rule:** `hasFreeAccess(shop) || isServable(await getShopSubscription(db, shop), now)` (from `app/billing.server.js`). A lookup failure means no camera.
 - **Engine URL:** `https://ar-sunglasses-tryon.vercel.app/tryon/index.html?shop=<shop>&productId=<full Product GID>&gscale=<size>`, with `allow="camera; fullscreen"`. Never a numeric id. Never a `model=` taken from a link.
 - **Size:** query param `size`, clamped to 0.5–2.5. Missing or invalid means 1.
 - **Exact copy:**
   - Credit text: `Virtual try-on by AR Try-on`.
   - JSON-LD: `"@type": "ViewAction"`, `"name": "Virtual try-on with your camera"`, `"description": "See this frame on your own face, live, in the browser. No app needed."`, `"provider": { "@type": "Organization", "name": "AR Try-on by Zendo Labs", "url": "https://zendolabs.org/ar-try-on/" }`.
-  - Page heading: `Try on {{ product.title }}`.
+  - Page heading: `Try on <title> from <store name>`. Not-available heading: `Try-on isn't available right now`.
+  - Buy button: `Buy at <store name>` → `<primaryDomain url>/cart/<numeric variant id>:1`.
 - **Credit link:** the Shopify App Store listing plus `?utm_source=shopper-tryon&utm_medium=credit`. The product page's own button link adds `utm_source=store`.
 - **Visit counting:**
   - `source` buckets: `chatgpt`, `perplexity`, `gemini`, `claude`, `copilot`, `google`, `bing`, `store`, `direct`, `other`.
   - Store only `shop`, `day` (UTC date), `source` and `count`.
   - Upsert timeout 300 ms; errors are swallowed; only rendered pages count.
-- **Liquid safety:** anything the server writes into the Liquid body must be HTML-escaped and must have `{{`, `}}`, `{%`, `%}` neutralised. The handle used in Liquid lookups is the one the Admin API returned, validated against `^[a-z0-9][a-z0-9-]*$`, never the raw URL segment.
+- **Input safety:**
+  - `<store>` must match `^[a-z0-9][a-z0-9-]*$`, and the handle must pass `isValidHandle`. Anything else → 404.
+  - An uninstalled shop (no offline session row) → 404, with no Admin API call.
+  - All text renders through React (escaped). Never `dangerouslySetInnerHTML`, except the JSON-LD script, which must be `JSON.stringify` output with `<` escaped as `\u003c`.
 - **Database:** the migration is applied to the shared Neon DB by the owner or through the Neon tool after review. Don't run the migrate command from the shell; a local hook blocks it.
-- **Deploy:** `shopify app deploy --allow-updates` reaches stores with the proxy and extension. Vercel deploys on merge to `main`.
+- **Deploy:** Vercel deploys on merge to `main`. `shopify app deploy --allow-updates` ships the theme extension (Task 5). It must NOT contain `[app_proxy]`.
 
 ## Review Focus
 
-1. **A crafted URL tries to inject Liquid or HTML** (e.g. `/apps/try-on/%7B%7Bshop.email%7D%7D`). It must give a redirect or plain escaped text, never rendered Liquid. *Test in Task 3.*
-2. **An old saved link whose product was renamed, unpublished or unmapped** must redirect to the product (or home) without ever opening the camera with the default model. *Test in Task 3.*
-3. **A garbage `size` value** (`abc`, `99`, `-1`, `1e9`, empty) must give 1 or the clamped value, never NaN in the engine URL. *Test in Task 1.*
-4. **The database is down while counting** must still render the page, and a slow upsert must not hold it beyond about 300 ms. *Test in Task 2.*
-5. **A store on a locale URL (`/fr/products/...`) or with a renamed proxy path** must still get a working page, and the page's own links must use `path_prefix`. *Test in Task 3 (path_prefix) and Task 5 (`routes.root_url`).*
-
----
+1. **A crafted URL tries to inject markup** (e.g. `/try/%3Cscript%3E/x`, `/try/gripz-co/%22%3E%3Cimg`, a product title containing `</script>`). It must give a 404 or escaped text. The JSON-LD script must never close early. *Test in Task 3.*
+2. **An old saved link whose product was renamed, unpublished or unmapped, or whose store uninstalled or stopped paying,** must show the not-available page with a working link, never the camera with the default model. *Test in Task 3.*
+3. **A garbage `size` value** (`abc`, `99`, `-1`, `1e9`, empty) must give 1 or the clamped value, never NaN in the engine URL. *Test in Task 1 (done) and Task 3.*
+4. **The database is down while counting, or during the plan lookup**: counting failure still renders the page; a plan-lookup failure shows the not-available page (no camera) instead of a 500. *Test in Task 2 (done) and Task 3.*
+5. **Someone hammering `/try/<random>/<random>`** must not turn into Admin API calls: unknown stores 404 before any Admin call, and repeat views of one product within 60 s reuse the cached lookup. *Test in Task 3.*
 
 ### Task 0: Proxy spike (gate for everything else)
 
@@ -144,72 +145,81 @@ All paths below are relative to `apps/shopify-app/` unless they start with `docs
 - [ ] **Step 4:** Run `npx prisma generate`, then the tests. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(shopper-link): anonymous daily try-on page visit counts`.
 
-### Task 3: The proxy route and page
+### Task 3: The try-on page on our domain
 
 **Files:**
-- Replace: `app/routes/proxy.try-on.$.jsx` (the spike's body becomes the real loader; the splat is the handle)
-- Create: `app/tryonPage.server.js` (the pure Liquid body builder)
-- Test: `test/proxyTryon.route.test.js`, `test/tryonPage.server.test.js`
+- Create: `app/routes/try.$store.$handle.jsx` (loader, meta, component)
+- Create: `app/tryonPage.server.js` (`loadTryonPage`, the loader's logic, testable without the router; plus the 60 s in-memory product cache)
+- Modify: `app/shopperLink.js` (from Task 1): `shopperLinkUrl` now builds the our-domain URL (see Interfaces). Remove `TRYON_PROXY_PATH`. Update its tests.
+- Test: `test/tryonPage.server.test.js`, `test/tryPage.route.test.js`, `test/shopperLink.test.js`
 
 **Interfaces:**
 - Consumes:
   - `parseTryonSize`, `visitSource`, `isValidHandle` (Task 1);
-  - `recordTryonPageVisit` (Task 2);
-  - `hasFreeAccess`, `isServable`, `getShopSubscription`;
-  - `authenticate.public.appProxy` and `unauthenticated.admin` from `app/shopify.server`.
+  - `recordTryonPageVisit` (Task 2; pass only `visitSource()` output);
+  - `hasFreeAccess`, `isServable`, `getShopSubscription` (`app/billing.server.js`);
+  - `unauthenticated.admin` (`app/shopify.server`);
+  - `db` (`app/db.server`): `session.findFirst({ where: { shop, isOnline: false } })` for the install check, and `productMapping.findUnique({ where: { shop_productId: { shop, productId } } })`.
 - Produces:
-  - `loader({ request, params })`.
-  - `renderTryonPage({ productGid: string, handle: string, title: string, shop: string, size: number, pathPrefix: string, productUrl: string, appStoreUrl: string }): string`. Liquid source.
-  - `liquidSafe(text: string): string`. HTML-escapes, then breaks `{{ }} {% %}` by inserting `&#123;`-style entities.
-  - `APP_STORE_URL` constant in `app/tryonPage.server.js`. Confirm the listing handle in the Partner Dashboard or on apps.shopify.com before merging.
+  - `TRY_PAGE_ORIGIN = 'https://ar-sunglasses-tryon.vercel.app'` and `shopperLinkUrl(shop: string, handle: string, opts?: { size?, source? }): string` in `app/shopperLink.js`. `shop` is a `*.myshopify.com` domain, giving `${TRY_PAGE_ORIGIN}/try/<subdomain>/<handle>[?size=…][&utm_source=…]`. It throws a TypeError on an invalid shop or handle. It keeps Task 1's size and utm rules.
+  - `loadTryonPage({ db, store, handle, searchParams, referer, now, adminFor? }): Promise<{ status: 404 } | { status: 200, kind: 'unavailable', storeName?, linkUrl } | { status: 200, kind: 'tryon', shop, storeName, title, imageUrl, imageAlt, productGid, onlineStoreUrl, cartBase, variants: [{ id, numericId, title }], size, pageUrl }>`. `adminFor(shop)` defaults to `unauthenticated.admin`, which the tests inject.
+  - `clearTryonPageCache()` for tests.
 
-- [ ] **Step 1: Write the failing route tests** (mock `authenticate.public.appProxy`, `unauthenticated.admin` returning a `graphql` stub, `db`, and the counting helper):
-  - Verification fails → 401.
-  - No plan → redirect to `<pathPrefix's store root>/products/<handle>`, counter not called.
-  - Plan lookup throws → the same redirect.
-  - The handle segment `%7B%7Bshop.email%7D%7D` → redirect to `/`, no Admin call, and the body never contains `{{`.
-  - The Admin API returns no product → redirect to `/`.
-  - A product with `status != ACTIVE` or no `onlineStoreUrl` → redirect to `/`.
-  - The product exists but has no `ProductMapping` for `(shop, productId)` → redirect to the product URL.
-  - Happy path:
-    - 200 with `Content-Type: application/liquid` and `Cache-Control: private, max-age=0`;
-    - the body contains the engine URL with the full GID and `gscale=1.6` for `?size=1.6`;
-    - the counter is called once with `source: 'chatgpt'` for `?utm_source=chatgpt.com`.
-  - The counter rejects → still 200.
-  - Use whatever redirect form the spike recorded (302 or an in-theme `location.replace` page) behind one helper `goTo(url)`.
-- [ ] **Step 2: Write the failing page tests**
-  - `renderTryonPage` output contains:
-    - `Try on {{ product.title }}`, with `{% assign product = all_products["<handle>"] %}` using the validated handle;
-    - the iframe with `allow="camera; fullscreen"`;
-    - an add-to-cart `<form action="{{ routes.cart_add_url }}">` over the product's variants, limited to `product.metafields["$app:tryon"].variants.value` when set;
-    - a back link to the product;
-    - `Virtual try-on by AR Try-on` linking to `APP_STORE_URL?utm_source=shopper-tryon&utm_medium=credit`;
-    - `<link rel="canonical" href="<productUrl>">`;
-    - the JSON-LD from Global Constraints with `target` = the page's own URL.
-  - `liquidSafe('{{x}} {% y %} <b>')` contains no `{{`, `{%`, or `<b>`.
-  - With `pathPrefix: '/fr/apps/essayer'`, the JSON-LD `target` and every self-link start with `/fr/apps/essayer/`, and none contain `/apps/try-on`.
-- [ ] **Step 3:** Run both test files. Expected: FAIL.
-- [ ] **Step 4:** Implement.
-  - Product lookup: Admin GraphQL `productByIdentifier(identifier: { handle })` → `{ id title handle status onlineStoreUrl }`.
-  - Mapping: `prisma.productMapping.findUnique({ where: { shop_productId: { shop, productId } } })`.
-  - Source: `visitSource({ utmSource: url.searchParams.get('utm_source'), referer: request.headers.get('referer') })`.
-- [ ] **Step 5:** Run the tests. Expected: PASS. Then `npm run lint` and `npm run build`, both clean.
-- [ ] **Step 6:** Commit `feat(shopper-link): store-domain try-on page via app proxy`.
+- [ ] **Step 1: Write the failing `shopperLink` test changes**
+  - `shopperLinkUrl('gripz-co.myshopify.com', 'classic-aviator')` → `'https://ar-sunglasses-tryon.vercel.app/try/gripz-co/classic-aviator'`.
+  - With `{ size: 1.6, source: 'store' }` it appends `?size=1.6&utm_source=store`.
+  - `'evil.com'`, `'a.myshopify.com.evil.com'`, `'"><x.myshopify.com'` all throw a TypeError.
+  - The old origin-based cases are removed.
+- [ ] **Step 2: Write the failing `loadTryonPage` tests** (fake `db`, an injected `adminFor` returning a `graphql` stub, fake timers for `now`):
+  - `store: 'Bad!'` or handle `'{{x}}'` → `{ status: 404 }`, no db or admin call.
+  - No offline session → 404, no admin call.
+  - No plan → `kind: 'unavailable'` with `linkUrl` `https://<store>.myshopify.com/products/<handle>`.
+  - The plan lookup throws → the same.
+  - The Admin API returns no product, a `DRAFT` product, or a null `onlineStoreUrl` → `unavailable` with `linkUrl` `https://<store>.myshopify.com/`.
+  - No mapping → `unavailable` with `linkUrl` = `onlineStoreUrl`.
+  - Happy path → `kind: 'tryon'`:
+    - `productGid` is the full GID, `storeName` comes from `shop.name`, `cartBase` from `primaryDomain.url`;
+    - `variants` are only available ones, filtered by the mapping's non-empty `variantIds`, with `numericId` the trailing digits;
+    - `size` comes from `?size=` (`99` → 2.5);
+    - `pageUrl` = `shopperLinkUrl(shop, handle)`.
+  - The counter is called once with `{ shop, source: 'chatgpt' }` for `?utm_source=chatgpt.com`, and never on 404 or unavailable.
+  - The counter rejects → still `kind: 'tryon'`.
+  - Two calls within 60 s for the same shop and handle make one Admin product query; after 61 s, two.
+- [ ] **Step 3: Write the failing route and render tests** (`test/tryPage.route.test.js`, mocking `../app/tryonPage.server.js`). The rendered output:
+  - Loader `status: 404` → a thrown 404 `Response`.
+  - `tryon` →
+    - a `Cache-Control: private, no-store` header;
+    - the component renders `Try on <title> from <store name>`;
+    - an iframe whose `src` is `/tryon/index.html?shop=<shop>&productId=<encoded GID>&gscale=<size>`, with `allow="camera; fullscreen"`;
+    - one `<option>` per variant;
+    - "Buy at <store name>" linking to `<cartBase>/cart/<numericId>:1` (updating on variant change);
+    - "View product" → `onlineStoreUrl`;
+    - the credit link from Global Constraints.
+  - `meta` → the title `Try on <title> | <store name>`, the description, and canonical = `onlineStoreUrl`.
+  - JSON-LD: a `Product` node with `potentialAction` (Global Constraints copy, `target` = `pageUrl`). A title of `</script><b>` appears in the JSON-LD only as `\u003c/script>`.
+  - `unavailable` → the heading `Try-on isn't available right now`, a link to `linkUrl`, no iframe.
+- [ ] **Step 4:** Run all three test files. Expected: FAIL.
+- [ ] **Step 5:** Implement.
+  - Admin query: one `graphql` call with `productByIdentifier(identifier: { handle: $handle }) { id title status onlineStoreUrl featuredImage { url altText } variants(first: 100) { nodes { id title availableForSale } } }` and `shop { name primaryDomain { url } }`.
+  - Source: `visitSource({ utmSource: searchParams.get('utm_source'), referer })`.
+  - The page uses a small scoped `<style>` and no Polaris (it is a public page, not the embedded admin), works on a phone first, and makes the iframe fill most of the viewport height.
+- [ ] **Step 6:** Run the tests. Expected: PASS. Then `npm run lint` (no new errors) and `npm run build`.
+- [ ] **Step 7:** Commit `feat(shopper-link): public try-on page on our domain`.
 
 ### Task 4: Merchant-facing link and visits (admin plus MCP)
 
 **Files:**
-- Modify: `app/workspace.server.js` (`loadWorkspace` adds `shopperLink` per mapping and `shopperVisits30d`; the store origin comes from the Admin query `shop { primaryDomain { url } }`, cached for the request)
+- Modify: `app/workspace.server.js` (`loadWorkspace` adds `shopperLink` per mapping, built with `shopperLinkUrl(shop, productHandle)` and `null` when it throws or the handle is null, plus `shopperVisits30d`)
 - Modify: the Workspace product card component that renders a mapping (find it via `sortWorkspaceMappings` consumers in `app/routes/app._index.jsx`): a "Shopper link" row with Copy, plus one visits line
 - Modify: `app/mcpTools.server.js`: `list_tryon_products` items gain `shopperLink`; `get_store_status` gains `shopperVisits30d`; descriptions stay descriptive (the existing test forbids naming other tools)
 - Test: `test/workspace.server.test.js`, `test/mcpServer.test.js`, `test/workspaceComponents.ui.test.js`
 
 **Interfaces:**
-- Consumes: `shopperLinkUrl` (Task 1), `tryonPageVisits30d` (Task 2).
-- Produces: `shopperLink: string` on each mapping row and each `list_tryon_products` item; `shopperVisits30d: { total, bySource }` on the workspace payload and on `get_store_status`.
+- Consumes: `shopperLinkUrl(shop, handle)` (as revised in Task 3; it throws on bad input, so catch it), `tryonPageVisits30d` (Task 2).
+- Produces: `shopperLink: string | null` on each mapping row and each `list_tryon_products` item; `shopperVisits30d: { total, bySource }` on the workspace payload and on `get_store_status`.
 
 - [ ] **Step 1: Write the failing tests**
-  - The workspace payload, with a stubbed primary domain `https://shop.com` and handle `round-black`, has `shopperLink === 'https://shop.com/apps/try-on/round-black'`.
+  - The workspace payload for shop `ar-tryon-dev-xbqbnjhd.myshopify.com` and handle `round-black` has `shopperLink === 'https://ar-sunglasses-tryon.vercel.app/try/ar-tryon-dev-xbqbnjhd/round-black'`.
   - `list_tryon_products` returns the same.
   - `get_store_status` includes `shopperVisits30d`.
   - The UI test renders the "Shopper link" text and a Copy button.
@@ -226,10 +236,10 @@ All paths below are relative to `apps/shopify-app/` unless they start with `docs
 - Test: `test/tryonShopperLink.test.js` (static checks on the Liquid source, in the style of `test/tryonEmbedSwitch.test.js`)
 
 **Interfaces:**
-- Consumes: the path `/apps/try-on` and the param names `size` and `utm_source` (Task 1 values; Liquid can't import them).
+- Consumes: the URL shape `<app_origin>/try/<subdomain>/<handle>` and the param names `size` and `utm_source` (Task 1/3 values; Liquid can't import them).
 
 - [ ] **Step 1: Write the failing tests** (read the snippet as text):
-  - When `tryon_enabled`, the live-try-on control is an `<a class="ar-tryon__open"` whose `href` is built from `shop.url`, `routes.root_url` (with no double slash when it is `/`), `/apps/try-on/` and `product.handle`.
+  - When `tryon_enabled`, the live-try-on control is an `<a class="ar-tryon__open"` whose `href` is built from the existing `app_origin` constant, `/try/`, `shop.permanent_domain | remove: '.myshopify.com'`, `/` and `product.handle`.
     - It carries `utm_source=store`.
     - It adds `size=` only inside `{% if gscale != 1 %}`.
   - The photo try-on control stays a `<button>`.
@@ -238,7 +248,7 @@ All paths below are relative to `apps/shopify-app/` unless they start with `docs
     - It handles `keydown` Space on the link.
     - It ignores clicks with Ctrl, Meta, Shift or a middle button, so open-in-new-tab reaches the page.
   - CSS keeps the control's look: `text-decoration: none`, `color` as the button, `cursor: pointer`, `display` unchanged.
-  - A `<script type="application/ld+json">` with `"ViewAction"` appears only inside `{% if placement == 'embed' %}` and outside `request.design_mode`. Its `@id` is `{{ shop.url }}{{ product.url }}#product` and its JSON strings use `| json`.
+  - A `<script type="application/ld+json">` with `"ViewAction"` appears only inside `{% if placement == 'embed' %}` and outside `request.design_mode`. Its `@id` is `{{ shop.url }}{{ product.url }}#product`, its `target` is the same URL as the link's href without `utm_source`, and its JSON strings use `| json`.
 - [ ] **Step 2:** Run the test. Expected: FAIL.
 - [ ] **Step 3:** Implement the snippet changes. Run the existing storefront tests too: `npx vitest run test/tryon*.test.js`. Expected: all PASS. Dedupe, placement, embed switch, variant scope and available-button behaviour must be unchanged.
 - [ ] **Step 4:** Commit `feat(shopper-link): try-on link and JSON-LD on product pages`.
@@ -261,12 +271,13 @@ All paths below are relative to `apps/shopify-app/` unless they start with `docs
 
 - [ ] **Step 1:** Open the PR. After the owner says merge, wait for the Vercel production deploy (READY).
 - [ ] **Step 2:** The owner (or the Neon tool, after the owner's OK) applies `20261223000000_tryon_page_visits` to the shared Neon DB. Verify the table exists.
-- [ ] **Step 3:** Run `shopify app deploy --allow-updates`. This ships the theme extension.
+- [ ] **Step 3:** Run `shopify app deploy --allow-updates`, after the owner's go-ahead. This ships the theme extension. Confirm `shopify.app.toml` has no `[app_proxy]`.
 - [ ] **Step 4: Dev store checks.**
-  - `/apps/try-on/round-black` renders in the theme.
+  - `https://ar-sunglasses-tryon.vercel.app/try/ar-tryon-dev-xbqbnjhd/round-black` renders the page.
   - The camera works on a phone.
+  - "Buy at" lands in the store's cart with the variant.
   - `?utm_source=chatgpt.com` adds a `chatgpt` row.
-  - An unknown handle redirects.
+  - An unknown handle and an unknown store give 404.
   - The product page's Try-on still opens the dialog, and its link opens the full page in a new tab.
   - The Google Rich Results test reads the `ViewAction`.
 - [ ] **Step 5:** Deploy zendo-site (`npx vercel deploy --prod --yes --scope ramyysameh`) and ping IndexNow.
@@ -274,4 +285,6 @@ All paths below are relative to `apps/shopify-app/` unless they start with `docs
 
 ## Spike results
 
-(Filled in by Task 0.)
+- 2026-12-22: #67 merged and deployed to Vercel. Then `shopify app deploy --allow-updates` failed with "Version couldn't be created. This app has an app proxy, so it must request `write_app_proxy` as a required access scope and stores must approve it … Stores that already have the app installed need to approve the scope." No version reached stores.
+- #68 reverted the spike, because `[app_proxy]` on main breaks every app deploy.
+- Owner decision: host the page on our own domain. The redirect and referer checks were never run, because the proxy never went live. On our own domain, the browser's `Referer` reaches our route directly, so `visitSource` gets it.

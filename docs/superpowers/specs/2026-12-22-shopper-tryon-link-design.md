@@ -1,6 +1,46 @@
 # Shopper try-on link and product-page markup (A2A/MCP step 3)
 
-Status: draft for approval, 2026-12-22. Owner decisions recorded the same day.
+Status: approved 2026-12-22. **Revised the same day after the proxy spike: read "Revision: our own domain" first. It overrides every app-proxy part below.**
+
+## Revision: our own domain (2026-12-22, owner decision)
+
+**Why the design changed.** The Task 0 spike merged an `[app_proxy]` config (#67), and `shopify app deploy` refused to create a version: "This app has an app proxy, so it must request `write_app_proxy` as a required access scope and stores must approve it … Stores that already have the app installed need to approve the scope." Every installed store would have had to approve a new permission, which breaks the goal that merchants do nothing. The spike was reverted (#68), and the owner chose to host the try-on page on our own domain.
+
+**What replaces the proxy parts:**
+
+- **URL:** `https://ar-sunglasses-tryon.vercel.app/try/<store>/<handle>`.
+  - `<store>` is the myshopify subdomain: `gripz-co` for `gripz-co.myshopify.com`. That name is already public in every storefront's HTML.
+  - Route file: `app/routes/try.$store.$handle.jsx`, public with no Shopify auth. A friendlier domain can be pointed at it later without a code change beyond the constant.
+- **No Liquid and no theme rendering.** The page is our own server-rendered React Router page with our own minimal styling, so the Liquid-injection risk goes away. React escapes all text, and handles are still whitelisted with `isValidHandle`.
+- **Loader order:**
+  1. Validate `<store>` against `^[a-z0-9][a-z0-9-]*$` and the handle with `isValidHandle`. Invalid → 404 page.
+  2. Shop = `<store>.myshopify.com`. It must have an offline session in the DB, i.e. installed; otherwise → 404 page. Don't call the Admin API for unknown shops.
+  3. Plan rule as before. No plan, or the lookup fails → a "Try-on isn't available right now" page with a "View this product at <store>" link to `https://<store>.myshopify.com/products/<handle>`. No camera.
+  4. Admin API through `unauthenticated.admin(shop)` (works only from Vercel fra1, which holds):
+     - `productByIdentifier(identifier: { handle })` → `id title status onlineStoreUrl featuredImage { url altText } variants(first: 100) { nodes { id title availableForSale } }`;
+     - `shop { name primaryDomain { url } }`.
+     No product, `status != ACTIVE`, or no `onlineStoreUrl` → the not-available page, linking to the store's home.
+  5. `ProductMapping` for `(shop, productId)` must exist; otherwise → the not-available page, linking to `onlineStoreUrl`.
+  6. Count the visit (Design §3), then render.
+- **The page shows:**
+  - the store name (heading line "Try on <title> from <store name>");
+  - the featured image as the poster;
+  - the engine iframe (same origin; `allow="camera; fullscreen"`, full product GID, `gscale` from `?size=`, clamped);
+  - a variant picker limited to `$app:tryon.variants` when set (from the mapping's `variantIds`), available variants only;
+  - **"Buy at <store name>"**, which links to the Shopify cart permalink `<primaryDomain>/cart/<numeric variant id>:1`, so the shopper lands in the store's own cart;
+  - "View product" → `onlineStoreUrl`;
+  - the credit "Virtual try-on by AR Try-on" → `https://apps.shopify.com/ar-try-on?utm_source=shopper-tryon&utm_medium=credit`.
+- **`<head>`:**
+  - `<title>Try on <title> | <store name></title>`;
+  - the meta description "See <title> on your own face with your camera, then buy it at <store name>.";
+  - `<link rel="canonical" href="<onlineStoreUrl>">` (cross-domain canonical: search engines credit the merchant's product page);
+  - JSON-LD: a `Product` node (`name`, `image`, `url` = `onlineStoreUrl`) with the same `potentialAction` ViewAction, `target` = this page's own URL.
+- **Caching:** `Cache-Control: private, no-store`, so every view reaches the loader and is counted and plan changes show at once.
+  - Product lookups are cached in memory per function instance for 60 s, keyed by `shop+handle`. That bounds Admin API calls on a busy page; the plan and mapping checks still run every time.
+- **Product-page markup (Design §2) changes only its URL:** the button `href` and the JSON-LD `target` become `https://ar-sunglasses-tryon.vercel.app/try/{{ shop.permanent_domain | remove: '.myshopify.com' }}/{{ product.handle }}`, plus `?utm_source=store` (and `&size=` when the Glasses size isn't 1). Build it from the existing `app_origin` constant in `tryon_core.liquid`. Everything else in §2 stands: embed-only JSON-LD, the button as a real link that still opens the dialog.
+- **Merchant links (Design §4):** `shopperLinkUrl` takes the shop domain instead of a store origin, so no `primaryDomain` lookup is needed for the link.
+- **Gone:** the app proxy, `path_prefix`, `application/liquid`, signature verification, the `write_app_proxy` scope, and the "renamed proxy path" concern. Visit counting (§3), the owner's decisions, the privacy policy change and the anti-goals all stand.
+- **Trade-off accepted by the owner:** the link isn't on the merchant's own domain (no SEO gain for them, slightly less store-trusted). In return there's no merchant action at all, and the app's name is in the URL.
 
 ## Why
 
