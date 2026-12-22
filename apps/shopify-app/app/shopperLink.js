@@ -32,8 +32,10 @@ const HOST_RULES = [
 ]
 
 export function parseTryonSize(value) {
-  if (value === null || value === undefined || value === '') return 1
-  const n = Number(value)
+  let n
+  if (typeof value === 'number') n = value
+  else if (typeof value === 'string' && value.trim() !== '') n = Number(value.trim())
+  else return 1
   if (!Number.isFinite(n)) return 1
   return Math.min(MAX_SIZE, Math.max(MIN_SIZE, n))
 }
@@ -48,14 +50,23 @@ export function isValidHandle(handle) {
 }
 
 export function shopperLinkUrl(storeOrigin, handle, opts = {}) {
-  const base = String(storeOrigin).replace(/\/+$/, '')
+  if (!isValidHandle(handle)) throw new TypeError('Invalid handle')
+  let origin
+  try {
+    const url = new URL(String(storeOrigin))
+    if (url.protocol !== 'https:') throw new TypeError('Origin must be https')
+    origin = url.origin
+  } catch {
+    throw new TypeError('Invalid store origin')
+  }
   const params = []
-  if (opts.size !== undefined && opts.size !== null && Number(opts.size) !== 1) {
-    params.push(`size=${encodeURIComponent(String(opts.size))}`)
+  if (opts.size !== undefined && opts.size !== null) {
+    const size = parseTryonSize(typeof opts.size === 'number' ? opts.size : String(opts.size))
+    if (size !== 1) params.push(`size=${encodeURIComponent(String(size))}`)
   }
   if (opts.source) params.push(`utm_source=${encodeURIComponent(opts.source)}`)
   const qs = params.length ? `?${params.join('&')}` : ''
-  return `${base}${TRYON_PROXY_PATH}/${handle}${qs}`
+  return `${origin}${TRYON_PROXY_PATH}/${handle}${qs}`
 }
 
 function hostOf(value) {
