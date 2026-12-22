@@ -28,7 +28,7 @@ export default function Privacy() {
       </p>
 
       <h2>What we store</h2>
-      <p>We store only data belonging to the merchant operating the store:</p>
+      <p>We store only the following:</p>
       <ul>
         <li>The store&rsquo;s myshopify domain.</li>
         <li>
@@ -41,7 +41,9 @@ export default function Privacy() {
           Daily counts of how many times each store&rsquo;s try-on page was opened,
           grouped by where the visit came from (for example an AI assistant or
           the store&rsquo;s own product page). These counts contain no
-          information about any individual shopper.
+          information about any individual shopper. The source of a visit is
+          worked out when the page loads, and we do not keep the referring
+          address.
         </li>
       </ul>
       <p>
@@ -96,8 +98,10 @@ export default function Privacy() {
         If a merchant uses &ldquo;Create with AI&rdquo;, the frame photos they
         upload or pick from a product are sent to OpenAI, which builds the 3D
         model; those photos are
-        deleted from our storage after 30 days. No shopper or camera data is
-        sent to any of these providers, because none is ever collected.
+        deleted from our storage after 30 days. No camera data and no data
+        about individual shoppers is sent to any of these providers. The only
+        shopper-related data we hold is the anonymous daily visit counts
+        described above.
       </p>
 
       <h2>Your rights</h2>
@@ -106,7 +110,8 @@ export default function Privacy() {
         deletion of, or a portable copy of your personal data. Contact us at{" "}
         <a href={`mailto:${CONTACT}`}>{CONTACT}</a> and we will respond within 30
         days. Shoppers who submit a request through Shopify should note that we
-        hold no shopper data to return or erase.
+        hold no personal data about shoppers to return or erase; the only
+        shopper-related records are the anonymous daily visit counts.
       </p>
 
       <h2>Contact</h2>

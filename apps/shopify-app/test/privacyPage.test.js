@@ -25,6 +25,18 @@ describe("privacy page", () => {
     expect(text).toContain("ar-sunglasses-tryon.vercel.app");
   });
 
+  it("no longer contradicts itself about shopper data", () => {
+    expect(text).not.toContain("because none is ever collected");
+    expect(text).not.toContain("we hold no shopper data");
+    expect(text).not.toContain("only data belonging to the merchant");
+  });
+
+  it("has the new service providers sentence", () => {
+    expect(text).toContain(
+      "No camera data and no data about individual shoppers is sent to any of these providers. The only shopper-related data we hold is the anonymous daily visit counts described above.",
+    );
+  });
+
   it("carries the release date", () => {
     expect(text).toContain('const UPDATED = "23 December 2026"');
   });
