@@ -3,24 +3,35 @@
  * search. Stored in ShopSetting; a missing row means listed (the default).
  */
 
+/** true/false, or null when the setting could not be read (never guess "listed"). */
 export async function getAgentListing(db, shop) {
   try {
     const row = await db.shopSetting.findUnique({ where: { shop }, select: { listedInAgentSearch: true } })
     return row ? row.listedInAgentSearch !== false : true
   } catch (error) {
-    // Display only; the catalog sweep reads the table itself and fails closed.
     console.error('agent listing read failed', error)
-    return true
+    return null
   }
+}
+
+/** True only when the shop opted out. Throws if the setting cannot be read. */
+export async function isOptedOut(db, shop) {
+  const row = await db.shopSetting.findUnique({ where: { shop }, select: { listedInAgentSearch: true } })
+  return row?.listedInAgentSearch === false
 }
 
 export async function setAgentListing(db, shop, listed) {
   const value = listed === true
-  return db.shopSetting.upsert({
+  const save = db.shopSetting.upsert({
     where: { shop },
     create: { shop, listedInAgentSearch: value },
     update: { listedInAgentSearch: value },
   })
+  if (value) return save
+  // Opting out drops the shop's catalog rows in the same transaction: either
+  // both happen or the error reaches the caller and nothing is reported saved.
+  const [row] = await db.$transaction([save, db.tryonCatalogItem.deleteMany({ where: { shop } })])
+  return row
 }
 
 /** Workspace action for intent=set-agent-listing; `listed` must be "true" or "false". */

@@ -1,4 +1,5 @@
 import { syncCatalogItems, deleteCatalogItems } from './tryonCatalog.server.js'
+import { isOptedOut } from './agentListing.server.js'
 
 /**
  * Re-read one product into the agent-facing try-on catalog. Never throws: the
@@ -7,6 +8,8 @@ import { syncCatalogItems, deleteCatalogItems } from './tryonCatalog.server.js'
  */
 export async function syncCatalogItemSafely(admin, prisma, shop, productId) {
   try {
+    // Opted-out stores keep no catalog rows; an unreadable setting also skips.
+    if (await isOptedOut(prisma, shop)) return
     await syncCatalogItems(admin, prisma, shop, [productId])
   } catch (error) {
     console.error('catalog sync after mapping failed', shop, productId, error)

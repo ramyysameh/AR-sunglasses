@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({
   unauth: vi.fn(),
   sync: vi.fn(),
   del: vi.fn(),
-  prisma: { productMapping: { findUnique: vi.fn() }, session: { findFirst: vi.fn() } },
+  prisma: { productMapping: { findUnique: vi.fn() }, session: { findFirst: vi.fn() }, shopSetting: { findUnique: vi.fn() } },
 }))
 
 vi.mock('../app/shopify.server.js', () => ({
@@ -41,11 +41,19 @@ beforeEach(() => {
   h.prisma.productMapping.findUnique.mockResolvedValue({ id: 'm' })
   h.prisma.session.findFirst.mockResolvedValue({ id: 'offline_wh' })
   h.unauth.mockResolvedValue({ admin: fakeAdmin })
+  h.prisma.shopSetting.findUnique.mockResolvedValue(null)
   h.sync.mockResolvedValue({ upserted: 1, deleted: 0 })
   h.del.mockResolvedValue(1)
 })
 
 describe('products/update webhook', () => {
+  it('does nothing for a store that opted out', async () => {
+    h.prisma.shopSetting.findUnique.mockResolvedValue({ listedInAgentSearch: false })
+    expect((await update.action({ request: req() })).status).toBe(200)
+    expect(h.sync).not.toHaveBeenCalled()
+    expect(h.unauth).not.toHaveBeenCalled()
+  })
+
   it('propagates the rejection when HMAC verification fails', async () => {
     h.webhookError = new Response('Unauthorized', { status: 401 })
     await expect(update.action({ request: req() })).rejects.toBeInstanceOf(Response)

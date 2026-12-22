@@ -600,6 +600,18 @@ describe('AgentListingSwitch', () => {
     expect(markup(false)).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked/)
   })
 
+  it('renders disabled with a message when the setting could not be loaded', () => {
+    const html = markup(null)
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/)
+    expect(html).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked/)
+    expect(html).toContain("We couldn&#x27;t load this setting. Refresh to try again.")
+  })
+
+  it('says frames come back within a day when switched off', () => {
+    expect(markup(false)).toContain('Your frames come back to AI shopping search within a day.')
+    expect(markup(true)).not.toContain('come back')
+  })
+
   it('posts the set-agent-listing intent with a listed value', () => {
     const html = markup(true)
     expect(html).toContain('method="post"')

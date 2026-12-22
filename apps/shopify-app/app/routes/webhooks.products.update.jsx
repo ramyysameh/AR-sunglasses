@@ -1,6 +1,7 @@
 import { authenticate, unauthenticated } from "../shopify.server.js";
 import db from "../db.server.js";
 import { syncCatalogItems } from "../tryonCatalog.server.js";
+import { isOptedOut } from "../agentListing.server.js";
 
 /**
  * A product changed in Shopify: refresh its row in the try-on catalog, but only
@@ -20,6 +21,7 @@ export const action = async ({ request }) => {
       where: { shop_productId: { shop, productId } },
     });
     if (!mapping) return new Response();
+    if (await isOptedOut(db, shop)) return new Response();
     const session = await db.session.findFirst({ where: { shop, isOnline: false } });
     if (!session) return new Response();
     const { admin } = await unauthenticated.admin(shop);

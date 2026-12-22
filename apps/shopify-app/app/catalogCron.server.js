@@ -28,6 +28,11 @@ export async function runCatalogSync({ prisma, getAdmin, now = Date.now, budgetM
   const withSession = new Set(sessions.map((r) => r.shop))
   const all = names.filter((s) => withSession.has(s)).sort()
 
+  // Opted-out shops: no Admin call, no sync, and any rows they still have go.
+  const optedOut = new Set(
+    (await prisma.shopSetting.findMany({ where: { listedInAgentSearch: false }, select: { shop: true } })).map((r) => r.shop),
+  )
+
   const cursor = (await prisma.cronCursor.findUnique({ where: { name: CATALOG_CURSOR } }))?.value ?? null
   const queue = cursor ? all.filter((s) => s > cursor) : all
 
@@ -40,6 +45,12 @@ export async function runCatalogSync({ prisma, getAdmin, now = Date.now, budgetM
   for (const shop of queue) {
     if (shopsDone > 0 && now() - started >= budgetMs) break
     try {
+      if (optedOut.has(shop)) {
+        deleted += (await prisma.tryonCatalogItem.deleteMany({ where: { shop } })).count
+        shopsDone++
+        last = shop
+        continue
+      }
       const mappedIds = async () =>
         (await prisma.productMapping.findMany({ where: { shop }, select: { productId: true } })).map((r) => r.productId)
       const before = await mappedIds()

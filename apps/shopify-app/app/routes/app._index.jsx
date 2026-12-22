@@ -460,10 +460,10 @@ export default function Workspace() {
             allowance, hence showBalance={false}. */}
         {data.aiModels && <AiModelFlow initialAllowance={data.aiModels} showBalance={false} maxProducts={data.usage?.planName === 'Preview' ? 1 : MAX_PRODUCTS} />}
         <PhotoTryonCard panel={data.photoTryon} />
+        {data.paid !== false && <AgentListingControl listed={data.listedInAgentSearch ?? null} />}
         {hasOperations && (
           <>
             <ShopperVisitsLine visits={data.shopperVisits30d} />
-            <AgentListingControl listed={data.listedInAgentSearch !== false} />
             {/* A native Polaris card; padding="none" lets the table run to its edges.
                 Search and status live in the table's own filter bar. */}
             <s-section padding="none" accessibilityLabel="Product operations">

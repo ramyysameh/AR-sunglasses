@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   getAgentListing,
+  isOptedOut,
   handleAgentListingAction,
   setAgentListing,
 } from '../app/agentListing.server.js'
@@ -11,6 +12,8 @@ const makeDb = (row) => ({
     findUnique: vi.fn(async () => row),
     upsert: vi.fn(async ({ create }) => create),
   },
+  tryonCatalogItem: { deleteMany: vi.fn(async () => ({ count: 3 })) },
+  $transaction: vi.fn(async (ops) => Promise.all(ops)),
 })
 
 describe('agent listing setting', () => {
@@ -22,9 +25,43 @@ describe('agent listing setting', () => {
     expect(await getAgentListing(makeDb({ listedInAgentSearch: false }), SHOP)).toBe(false)
   })
 
-  it('treats a failed read as listed', async () => {
+  it('returns null, not listed, when the read fails', async () => {
     const db = { shopSetting: { findUnique: async () => { throw new Error('down') } } }
-    expect(await getAgentListing(db, SHOP)).toBe(true)
+    expect(await getAgentListing(db, SHOP)).toBeNull()
+  })
+
+  it('isOptedOut is true only for an explicit opt-out and throws on read errors', async () => {
+    expect(await isOptedOut(makeDb(null), SHOP)).toBe(false)
+    expect(await isOptedOut(makeDb({ listedInAgentSearch: true }), SHOP)).toBe(false)
+    expect(await isOptedOut(makeDb({ listedInAgentSearch: false }), SHOP)).toBe(true)
+    const db = { shopSetting: { findUnique: async () => { throw new Error('down') } } }
+    await expect(isOptedOut(db, SHOP)).rejects.toThrow('down')
+  })
+
+  it('opting out deletes the shop catalog rows in the same transaction', async () => {
+    const db = makeDb(null)
+    await setAgentListing(db, SHOP, false)
+    expect(db.$transaction).toHaveBeenCalledTimes(1)
+    expect(db.tryonCatalogItem.deleteMany).toHaveBeenCalledWith({ where: { shop: SHOP } })
+  })
+
+  it('opting back in only saves the setting', async () => {
+    const db = makeDb(null)
+    await setAgentListing(db, SHOP, true)
+    expect(db.tryonCatalogItem.deleteMany).not.toHaveBeenCalled()
+    expect(db.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('does not report saved when the catalog delete fails', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const db = makeDb(null)
+    db.$transaction = vi.fn(async () => { throw new Error('delete failed') })
+    const form = new FormData()
+    form.set('listed', 'false')
+    const result = await handleAgentListingAction({ form, db, shop: SHOP })
+    expect(result.ok).toBe(false)
+    expect(result.listedInAgentSearch).toBeUndefined()
+    spy.mockRestore()
   })
 
   it('upserts the setting for the shop', async () => {

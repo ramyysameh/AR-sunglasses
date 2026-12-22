@@ -11,6 +11,7 @@ const deps = vi.hoisted(() => ({
   recover: vi.fn(),
   prisma: {
     productMapping: { findUnique: vi.fn(), count: vi.fn() },
+    shopSetting: { findUnique: vi.fn() },
   },
 }))
 
@@ -58,6 +59,7 @@ beforeEach(() => {
   deps.recover.mockResolvedValue(null)
   deps.prisma.productMapping.findUnique.mockResolvedValue({ id: 'm1' })
   deps.prisma.productMapping.count.mockResolvedValue(0)
+  deps.prisma.shopSetting.findUnique.mockResolvedValue(null)
 })
 
 describe('catalog sync after the product-action map path', () => {
@@ -66,6 +68,22 @@ describe('catalog sync after the product-action map path', () => {
     expect(result).toEqual({ mapped: true })
     expect(deps.sync).toHaveBeenCalledTimes(1)
     expect(deps.sync).toHaveBeenCalledWith(admin, deps.prisma, SHOP, [PRODUCT])
+  })
+
+  it('does not sync for a store that opted out', async () => {
+    deps.prisma.shopSetting.findUnique.mockResolvedValue({ listedInAgentSearch: false })
+    const result = await handleProductAction({ request: mapRequest(), admin, shop: SHOP })
+    expect(result).toEqual({ mapped: true })
+    expect(deps.sync).not.toHaveBeenCalled()
+  })
+
+  it('does not sync when the setting cannot be read', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    deps.prisma.shopSetting.findUnique.mockRejectedValue(new Error('db'))
+    const result = await handleProductAction({ request: mapRequest(), admin, shop: SHOP })
+    expect(result).toEqual({ mapped: true })
+    expect(deps.sync).not.toHaveBeenCalled()
+    spy.mockRestore()
   })
 
   it('still returns success when the sync rejects', async () => {

@@ -39,7 +39,7 @@ vi.mock('../app/db.server.js', () => {
       },
       modelGeneration: { findMany: async () => state.saved },
       tryonPageVisit: { groupBy: async () => state.visits },
-      shopSetting: { findUnique: async () => state.setting ?? null },
+      shopSetting: { findUnique: async () => { if (state.settingThrows) throw new Error('down'); return state.setting ?? null } },
     },
   }
 })
@@ -222,6 +222,14 @@ describe('merchant MCP tools', () => {
     const off = parse(await client.callTool({ name: 'get_store_status', arguments: {} }))
     expect(off.listedInAgentSearch).toBe(false)
     state.setting = null
+  })
+
+  it('get_store_status reports null when the listing setting cannot be read', async () => {
+    state.settingThrows = true
+    const client = await connect()
+    const status = parse(await client.callTool({ name: 'get_store_status', arguments: {} }))
+    expect(status.listedInAgentSearch).toBeNull()
+    state.settingThrows = false
   })
 
   it('get_store_status reports zero visits when none are recorded', async () => {

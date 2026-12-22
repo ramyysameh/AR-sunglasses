@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   cursorDeleted: false,
   unauth: vi.fn(),
   sync: vi.fn(),
+  optedOut: [],
   prisma: null,
 }))
 
@@ -24,6 +25,9 @@ h.prisma = {
   tryonCatalogItem: {
     findMany: vi.fn(async () => [...h.shops, ...h.catalogOnly].map((shop) => ({ shop }))),
     deleteMany: vi.fn(async () => ({ count: 2 })),
+  },
+  shopSetting: {
+    findMany: vi.fn(async () => h.optedOut.map((shop) => ({ shop }))),
   },
   cronCursor: {
     findUnique: vi.fn(async () => (h.cursor ? { name: 'catalog-sync', value: h.cursor } : null)),
@@ -50,6 +54,7 @@ const req = (auth) =>
 beforeEach(() => {
   vi.clearAllMocks()
   h.catalogOnly = []
+  h.optedOut = []
   h.shops = ['a.myshopify.com', 'b.myshopify.com', 'c.myshopify.com']
   h.mapped = { 'a.myshopify.com': ['gid://shopify/Product/1'], 'b.myshopify.com': ['gid://shopify/Product/2', 'gid://shopify/Product/3'], 'c.myshopify.com': ['gid://shopify/Product/4'] }
   h.cursor = null
@@ -91,6 +96,14 @@ describe('catalog-sync cron route auth', () => {
 
 describe('runCatalogSync', () => {
   const run = (clock) => runCatalogSync({ prisma: h.prisma, getAdmin: (s) => h.unauth(s), now: clock })
+
+  it('skips opted-out shops: no Admin call, no sync, and their rows are deleted', async () => {
+    h.optedOut = ['b.myshopify.com']
+    await run(() => 0)
+    expect(h.sync.mock.calls.map((c) => c[2])).toEqual(['a.myshopify.com', 'c.myshopify.com'])
+    expect(h.unauth).not.toHaveBeenCalledWith('b.myshopify.com')
+    expect(h.prisma.tryonCatalogItem.deleteMany).toHaveBeenCalledWith({ where: { shop: 'b.myshopify.com' } })
+  })
 
   it('syncs every mapped product per shop, in alphabetical order, then prunes unmapped rows', async () => {
     const out = await run(() => 0)
