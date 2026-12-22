@@ -66,6 +66,7 @@ describe('visitSource', () => {
     [{ utmSource: 'chatgpt.com' }, 'chatgpt'],
     [{ utmSource: 'https://chatgpt.com/' }, 'chatgpt'],
     [{ utmSource: 'store' }, 'store'],
+    [{ utmSource: 'ar-tryon-agent' }, 'agent'],
     [{ referer: 'https://www.perplexity.ai/search?q=x' }, 'perplexity'],
     [{ referer: 'https://gemini.google.com/app' }, 'gemini'],
     [{ referer: 'https://www.google.com/' }, 'google'],

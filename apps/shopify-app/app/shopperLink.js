@@ -15,6 +15,7 @@ const BUCKETS = [
   'gemini',
   'claude',
   'copilot',
+  'agent',
   'google',
   'bing',
   'store',
@@ -90,6 +91,7 @@ function bucketForHost(host) {
 export function visitSource({ utmSource, referer } = {}) {
   if (utmSource) {
     const raw = String(utmSource).trim().toLowerCase()
+    if (raw === 'ar-tryon-agent') return 'agent'
     if (BUCKETS.includes(raw)) return raw
     const b = bucketForHost(hostOf(raw))
     if (b) return b

@@ -580,5 +580,6 @@ describe('shopper link and visits (merchant view)', () => {
     expect(renderToStaticMarkup(React.createElement(ShopperVisitsLine, { visits: { total: 0, bySource: {} } }))).toBe('')
     expect(renderToStaticMarkup(React.createElement(ShopperVisitsLine, { visits: { total: 3, bySource: { chatgpt: 3 } } })))
       .toContain('Try-on page visits, last 30 days: 3 (ChatGPT 3)')
+    expect(visitsLineText({ total: 3, bySource: { agent: 3 } })).toContain('AI agents 3')
   })
 })
