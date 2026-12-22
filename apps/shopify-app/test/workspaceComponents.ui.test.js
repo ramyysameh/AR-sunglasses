@@ -10,6 +10,7 @@ import ProductOperationsList, {
   statusDetails,
 } from '../app/components/ProductOperationsList.jsx'
 import ShopperVisitsLine, { visitsLineText } from '../app/components/ShopperVisitsLine.jsx'
+import AgentListingSwitch from '../app/components/AgentListingSwitch.jsx'
 import { workspaceGuide } from '../app/workspace.server.js'
 
 global.React = React
@@ -580,5 +581,46 @@ describe('shopper link and visits (merchant view)', () => {
     expect(renderToStaticMarkup(React.createElement(ShopperVisitsLine, { visits: { total: 0, bySource: {} } }))).toBe('')
     expect(renderToStaticMarkup(React.createElement(ShopperVisitsLine, { visits: { total: 3, bySource: { chatgpt: 3 } } })))
       .toContain('Try-on page visits, last 30 days: 3 (ChatGPT 3)')
+    expect(visitsLineText({ total: 3, bySource: { agent: 3 } })).toContain('AI agents 3')
+  })
+})
+
+describe('AgentListingSwitch', () => {
+  const markup = (listed) => renderToStaticMarkup(React.createElement(AgentListingSwitch, { listed }))
+  const source = readFileSync(new URL('../app/components/AgentListingSwitch.jsx', import.meta.url), 'utf8')
+
+  it('renders checked when listed', () => {
+    const html = markup(true)
+    expect(html).toContain('List my try-on frames in AI shopping search')
+    expect(html).toContain('Lets AI shopping assistants find your try-on frames and send shoppers to them.')
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*checked/)
+  })
+
+  it('renders unchecked when not listed', () => {
+    expect(markup(false)).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked/)
+  })
+
+  it('renders disabled with a message when the setting could not be loaded', () => {
+    const html = markup(null)
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/)
+    expect(html).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked/)
+    expect(html).toContain("We couldn&#x27;t load this setting. Refresh to try again.")
+  })
+
+  it('says frames come back within a day when switched off', () => {
+    expect(markup(false)).toContain('Your frames come back to AI shopping search within a day.')
+    expect(markup(true)).not.toContain('come back')
+  })
+
+  it('posts the set-agent-listing intent with a listed value', () => {
+    const html = markup(true)
+    expect(html).toContain('method="post"')
+    expect(html).toMatch(/<input[^>]*name="intent"[^>]*value="set-agent-listing"/)
+    expect(html).toMatch(/<input[^>]*name="listed"[^>]*value="false"/)
+    expect(markup(false)).toMatch(/<input[^>]*name="listed"[^>]*value="true"/)
+  })
+
+  it('puts no handler on an s-* element', () => {
+    expect(source).not.toMatch(/<s-[a-z-]+[^>]*\bon(Click|Change)=/)
   })
 })

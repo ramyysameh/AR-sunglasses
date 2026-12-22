@@ -72,6 +72,10 @@ export async function purgeShopData(prisma, shop) {
   // Anonymous daily try-on page visit counts (shop, day, source, count); no foreign keys.
   // Guarded by the shop check at the top, like every neighbour.
   await prisma.tryonPageVisit.deleteMany({ where: { shop } })
+  // Public listing copy and per-store agent-search switch; no foreign keys.
+  // Guarded by the shop check at the top, like every neighbour.
+  await prisma.tryonCatalogItem.deleteMany({ where: { shop } })
+  await prisma.shopSetting.deleteMany({ where: { shop } })
   // Connected AI assistants (MCP grants and unused sign-in codes); no foreign keys.
   await deleteShopMcpData(prisma, shop)
 

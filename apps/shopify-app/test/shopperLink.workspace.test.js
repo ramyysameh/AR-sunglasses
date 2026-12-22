@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // DB-free: the Workspace loader's shopper link and 30-day visit count.
-const h = vi.hoisted(() => ({ mappings: [], products: new Map(), visitRows: [], visitsThrow: false }))
+const h = vi.hoisted(() => ({ mappings: [], products: new Map(), visitRows: [], visitsThrow: false, setting: null }))
 
 vi.mock('../app/db.server.js', () => ({
   default: {
     modelAsset: { findMany: async () => [] },
     modelGeneration: { findMany: async () => [] },
     freeModelClaim: { findUnique: async () => null },
+    shopSetting: { findUnique: async () => h.setting },
     tryonPageVisit: {
       groupBy: async () => {
         if (h.visitsThrow) throw new Error('db down')
@@ -38,6 +39,7 @@ beforeEach(() => {
   h.products = new Map()
   h.visitRows = []
   h.visitsThrow = false
+  h.setting = null
 })
 
 describe('loadWorkspace shopper link and visits', () => {
@@ -74,5 +76,16 @@ describe('loadWorkspace shopper link and visits', () => {
     h.visitsThrow = true
     const result = await run()
     expect(result.shopperVisits30d).toEqual({ total: 0, bySource: {} })
+  })
+
+  it('reports listedInAgentSearch true when there is no setting row', async () => {
+    const result = await run()
+    expect(result.listedInAgentSearch).toBe(true)
+  })
+
+  it('reports an opt-out', async () => {
+    h.setting = { listedInAgentSearch: false }
+    const result = await run()
+    expect(result.listedInAgentSearch).toBe(false)
   })
 })

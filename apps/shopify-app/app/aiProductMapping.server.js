@@ -1,6 +1,7 @@
 import { planLimit } from './billing.server.js'
 import { mapProductToModel } from './models.server.js'
 import { publishMapping } from './tryonMetafield.server.js'
+import { syncCatalogItemSafely } from './catalogSync.server.js'
 
 /**
  * After a product-sourced AI model is saved, put it on that product's try-on.
@@ -23,6 +24,8 @@ export async function addGeneratedModelToProduct({ prisma, admin, shop, planName
     console.error('AI model auto-map failed', productId, error)
     return { mapped: false, reason: 'map_failed' }
   }
+  // Keep the agent-facing try-on catalog in step. Never throws.
+  await syncCatalogItemSafely(admin, prisma, shop, productId)
   try {
     await publishMapping(admin, productId)
   } catch (error) {

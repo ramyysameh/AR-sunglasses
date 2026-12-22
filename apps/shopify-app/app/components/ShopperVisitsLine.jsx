@@ -7,6 +7,7 @@ const SOURCE_NAMES = {
   copilot: 'Copilot',
   google: 'Google',
   bing: 'Bing',
+  agent: 'AI agents',
   store: 'your product pages',
   direct: 'direct',
   other: 'other',

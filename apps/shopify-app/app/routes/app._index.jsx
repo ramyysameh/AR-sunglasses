@@ -25,6 +25,8 @@ import SetupSteps from '../components/SetupSteps'
 import { useEmbedActive } from '../components/useEmbedActive'
 import { useChooseVariants } from '../components/useChooseVariants'
 import ShopperVisitsLine from '../components/ShopperVisitsLine'
+import AgentListingSwitch from '../components/AgentListingSwitch'
+import { handleAgentListingAction } from '../agentListing.server'
 import ProductOperationsList, { filterWorkspaceMappings } from '../components/ProductOperationsList'
 import WorkspaceFilters from '../components/WorkspaceFilters'
 import WorkspaceGuide from '../components/WorkspaceGuide'
@@ -101,7 +103,25 @@ export const action = async ({ request }) => {
   if (form.get('intent') === 'photo-tryon') {
     return handlePhotoTryonAction({ form, db: prisma, admin, shop: session.shop })
   }
+  if (form.get('intent') === 'set-agent-listing') {
+    return { agentListing: await handleAgentListingAction({ form, db: prisma, shop: session.shop }) }
+  }
   return handleProductAction({ request, admin, shop: session.shop })
+}
+
+function AgentListingControl({ listed }) {
+  const fetcher = useFetcher()
+  const pending = fetcher.state !== 'idle'
+  const saved = fetcher.data?.agentListing
+  const shown = pending && fetcher.formData ? fetcher.formData.get('listed') === 'true' : listed
+  return (
+    <AgentListingSwitch
+      listed={shown}
+      pending={pending}
+      error={saved && saved.ok === false ? saved.error : null}
+      onToggle={(formData) => fetcher.submit(formData, { method: 'post' })}
+    />
+  )
 }
 
 export function ChangeModelDialog({ mapping, assets, onDone, session = 0 }) {
@@ -440,6 +460,7 @@ export default function Workspace() {
             allowance, hence showBalance={false}. */}
         {data.aiModels && <AiModelFlow initialAllowance={data.aiModels} showBalance={false} maxProducts={data.usage?.planName === 'Preview' ? 1 : MAX_PRODUCTS} />}
         <PhotoTryonCard panel={data.photoTryon} />
+        {data.paid !== false && <AgentListingControl listed={data.listedInAgentSearch ?? null} />}
         {hasOperations && (
           <>
             <ShopperVisitsLine visits={data.shopperVisits30d} />
