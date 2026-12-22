@@ -5,7 +5,7 @@
  */
 export const meta = () => [{ title: "Privacy Policy — AR Try-on" }];
 
-const UPDATED = "22 December 2026";
+const UPDATED = "23 December 2026";
 const CONTACT = "zendolabs@gmail.com";
 
 export default function Privacy() {
@@ -37,10 +37,25 @@ export default function Privacy() {
         </li>
         <li>3D eyewear models uploaded by the merchant, and their fit measurements.</li>
         <li>Which model is shown on which product.</li>
+        <li>
+          Daily counts of how many times each store&rsquo;s try-on page was opened,
+          grouped by where the visit came from (for example an AI assistant or
+          the store&rsquo;s own product page). These counts contain no
+          information about any individual shopper.
+        </li>
       </ul>
       <p>
-        We store no data about shoppers. We do not track visitors, log try-on
-        sessions, or build profiles.
+        We store no data about shoppers beyond these anonymous daily counts. We
+        do not track individual visitors, log try-on sessions, or build
+        profiles.
+      </p>
+
+      <h2>Shopper try-on links</h2>
+      <p>
+        Each try-on product has a public try-on page on
+        ar-sunglasses-tryon.vercel.app that anyone with the link can open. The
+        camera and face rules above apply there too: face tracking stays on the
+        shopper&rsquo;s device.
       </p>
 
       <h2>AI assistants (MCP)</h2>
