@@ -1,0 +1,140 @@
+import { randomUUID } from 'node:crypto'
+import { AgentInputError, findTryonFrames, getTryonLink } from './agentSearch.server.js'
+
+// The public A2A (Agent2Agent, protocol v1.0) JSON-RPC handler. Pure: the route
+// owns HTTP (method, size, rate limit, CORS, JSON parsing). Read-only, no
+// sign-in, stateless: every call answers with a Message, never a Task.
+
+export const AGENT_ORIGIN = 'https://ar-sunglasses-tryon.vercel.app'
+
+export const AGENT_CARD = {
+  name: 'AR Try-on',
+  description: 'Finds glasses and sunglasses you can try on live with your own camera, across Shopify stores that use AR Try-on, and returns a link that opens the virtual try-on for a frame.',
+  supportedInterfaces: [{ url: `${AGENT_ORIGIN}/a2a`, protocolBinding: 'JSONRPC', protocolVersion: '1.0' }],
+  provider: { organization: 'Zendo Labs', url: 'https://zendolabs.org' },
+  version: '1.0.0',
+  documentationUrl: 'https://zendolabs.org/guides/ai-assistant-mcp/',
+  iconUrl: `${AGENT_ORIGIN}/favicon.ico`,
+  capabilities: { streaming: false, pushNotifications: false, extendedAgentCard: false },
+  defaultInputModes: ['text/plain', 'application/json'],
+  defaultOutputModes: ['text/plain', 'application/json'],
+  skills: [
+    {
+      id: 'find_tryon_frames',
+      name: 'Find frames you can try on',
+      description: "Search eyewear from Shopify stores that offer live camera try-on. Returns each frame's name, store, price, image, product page and a link that opens the try-on.",
+      tags: ['eyewear', 'sunglasses', 'glasses', 'virtual try-on', 'shopping'],
+      examples: ['round tortoise sunglasses under 100 USD', '{"skill":"find_tryon_frames","query":"aviator","maxPrice":80,"currency":"USD"}'],
+    },
+    {
+      id: 'get_tryon_link',
+      name: 'Get the try-on link for a frame',
+      description: 'Given a store and product, says whether the frame can be tried on live and returns the try-on link.',
+      tags: ['eyewear', 'virtual try-on'],
+      examples: ['{"skill":"get_tryon_link","productUrl":"https://gripz.co/products/sappada-brown"}'],
+    },
+  ],
+}
+
+const OPEN_NOTE = "Open a frame's tryOnUrl on the shopper's own phone or computer to try it on."
+const SKILLS = new Set(['find_tryon_frames', 'get_tryon_link'])
+const METHODS = new Set(['SendMessage', 'message/send'])
+
+class RpcError extends Error {
+  constructor(code, message, status = 200) {
+    super(message)
+    this.code = code
+    this.status = status
+  }
+}
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+const failure = (id, code, message, status = 200) => ({
+  status,
+  json: { jsonrpc: '2.0', id, error: { code, message } },
+})
+
+// v1.0 parts carry `text` or `data` at the top level; v0.3 parts say `kind`.
+function pickRequest(params) {
+  const message = params?.message
+  if (!isObject(message)) throw new RpcError(-32602, 'params.message is required.')
+  const parts = message.parts
+  if (!Array.isArray(parts) || parts.length === 0) throw new RpcError(-32602, 'message.parts must be a non-empty array.')
+
+  const dataPart = parts.find((p) => isObject(p) && isObject(p.data) && (p.kind === undefined || p.kind === 'data'))
+  if (dataPart) {
+    const { skill, ...rest } = dataPart.data
+    if (!SKILLS.has(skill)) throw new RpcError(-32602, 'data.skill must be "find_tryon_frames" or "get_tryon_link".')
+    return { skill, input: rest }
+  }
+  const textPart = parts.find((p) => isObject(p) && typeof p.text === 'string' && (p.kind === undefined || p.kind === 'text'))
+  if (textPart) return { skill: 'find_tryon_frames', input: { query: textPart.text } }
+  throw new RpcError(-32602, 'Send a text part with what to search for, or a data part with a "skill".')
+}
+
+function summariseFrames(frames, askedCurrency, excludedOtherCurrency) {
+  if (frames.length === 0) return 'No frames you can try on matched that search.'
+  const list = frames.map((f) => `${f.title} from ${f.storeName}`).join('; ')
+  let text = `Found ${frames.length} ${frames.length === 1 ? 'frame' : 'frames'} you can try on with your camera: ${list}. ${OPEN_NOTE}`
+  if (askedCurrency && excludedOtherCurrency > 0) text += ' There are also frames priced in other currencies.'
+  return text
+}
+
+const LINK_REASONS = {
+  unknown_store: "that store isn't one we know",
+  store_not_active: "that store doesn't offer try-on right now",
+}
+
+function summariseLink(result) {
+  if (result.hasTryon) {
+    return `You can try on ${result.title} from ${result.storeName} with your camera. ${OPEN_NOTE}`
+  }
+  const why = LINK_REASONS[result.reason] ?? 'no live try-on was found for it'
+  return `That frame can't be tried on with the camera: ${why}.`
+}
+
+async function runSkill({ skill, input }, { prisma, now }) {
+  if (skill === 'find_tryon_frames') {
+    if (typeof input.query !== 'string' || input.query.trim() === '') throw new RpcError(-32602, 'query must be a non-empty string.')
+    const { frames, excludedOtherCurrency } = await findTryonFrames(
+      prisma,
+      { query: input.query, maxPrice: input.maxPrice, currency: input.currency, limit: input.limit },
+      now,
+    )
+    const asked = input.currency !== undefined && input.currency !== null && input.currency !== ''
+    return { text: summariseFrames(frames, asked, excludedOtherCurrency), data: { skill, frames } }
+  }
+  const result = await getTryonLink(prisma, { store: input.store, handle: input.handle, productUrl: input.productUrl }, now)
+  return { text: summariseLink(result), data: { skill, ...result } }
+}
+
+/**
+ * @param {unknown} body already-parsed JSON
+ * @returns {Promise<{status: number, json: object}>}
+ */
+export async function handleA2aRequest(body, { prisma, now = new Date() } = {}) {
+  if (Array.isArray(body)) return failure(null, -32600, 'Batch requests are not supported.')
+  if (!isObject(body) || body.jsonrpc !== '2.0' || typeof body.method !== 'string') {
+    return failure(null, -32600, 'Invalid JSON-RPC request.')
+  }
+  const id = typeof body.id === 'string' || typeof body.id === 'number' ? body.id : null
+  if (!METHODS.has(body.method)) return failure(id, -32601, 'Method not found.')
+
+  try {
+    const request = pickRequest(body.params)
+    const { text, data } = await runSkill(request, { prisma, now })
+    console.info(`a2a: skill=${request.skill}`)
+    const message = {
+      role: 'agent',
+      messageId: randomUUID(),
+      parts: [{ text }, { data, mediaType: 'application/json' }],
+    }
+    return { status: 200, json: { jsonrpc: '2.0', id, result: { message } } }
+  } catch (error) {
+    if (error instanceof RpcError) return failure(id, error.code, error.message, error.status)
+    if (error instanceof AgentInputError) return failure(id, -32602, error.message)
+    console.error('a2a: unexpected failure', error)
+    return failure(id, -32603, 'Internal error.', 500)
+  }
+}
