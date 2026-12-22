@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   generateCalls: [],
   assertError: null,
   grant: null,
+  visits: [],
 }))
 
 vi.mock('../app/db.server.js', () => {
@@ -37,6 +38,7 @@ vi.mock('../app/db.server.js', () => {
         },
       },
       modelGeneration: { findMany: async () => state.saved },
+      tryonPageVisit: { groupBy: async () => state.visits },
     },
   }
 })
@@ -143,6 +145,7 @@ beforeEach(() => {
     productActionResult: { mapped: true },
     generateCalls: [],
     assertError: null,
+    visits: [],
   })
 })
 
@@ -200,6 +203,25 @@ describe('merchant MCP tools', () => {
       aiModels: { used: 3, allowance: 10, left: 7, startsLeftNow: 200 },
       liveOnStorefront: true,
     })
+  })
+
+  it('get_store_status includes the 30-day shopper page visits', async () => {
+    state.visits = [{ source: 'chatgpt', _sum: { count: 41 } }, { source: 'store', _sum: { count: 70 } }]
+    const client = await connect()
+    const status = parse(await client.callTool({ name: 'get_store_status', arguments: {} }))
+    expect(status.shopperVisits30d).toEqual({ total: 111, bySource: { chatgpt: 41, store: 70 } })
+  })
+
+  it('get_store_status reports zero visits when none are recorded', async () => {
+    const client = await connect()
+    const status = parse(await client.callTool({ name: 'get_store_status', arguments: {} }))
+    expect(status.shopperVisits30d).toEqual({ total: 0, bySource: {} })
+  })
+
+  it('list_tryon_products gives each product its public shopper link', async () => {
+    const client = await connect()
+    const products = parse(await client.callTool({ name: 'list_tryon_products', arguments: {} }))
+    expect(products.products[0].shopperLink).toBe('https://ar-sunglasses-tryon.vercel.app/try/demo/h')
   })
 
   it('only ever shows this shop\'s data', async () => {

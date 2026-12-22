@@ -24,6 +24,7 @@ import EmbedOffBanner from '../components/EmbedOffBanner'
 import SetupSteps from '../components/SetupSteps'
 import { useEmbedActive } from '../components/useEmbedActive'
 import { useChooseVariants } from '../components/useChooseVariants'
+import ShopperVisitsLine from '../components/ShopperVisitsLine'
 import ProductOperationsList, { filterWorkspaceMappings } from '../components/ProductOperationsList'
 import WorkspaceFilters from '../components/WorkspaceFilters'
 import WorkspaceGuide from '../components/WorkspaceGuide'
@@ -441,6 +442,7 @@ export default function Workspace() {
         <PhotoTryonCard panel={data.photoTryon} />
         {hasOperations && (
           <>
+            <ShopperVisitsLine visits={data.shopperVisits30d} />
             {/* A native Polaris card; padding="none" lets the table run to its edges.
                 Search and status live in the table's own filter bar. */}
             <s-section padding="none" accessibilityLabel="Product operations">
