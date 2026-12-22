@@ -1,7 +1,8 @@
 // Our own copy of each try-on product's PUBLIC listing data, so agent search
 // never has to call a shop's Admin API. Filled by syncCatalogItems.
 
-const BATCH = 50
+// 10 products x variants(first: 50) keeps the query under Shopify's 1000-point cost limit.
+const BATCH = 10
 
 const CATALOG_QUERY = `#graphql
   query TryonCatalogNodes($ids: [ID!]!) {
@@ -23,17 +24,30 @@ const CATALOG_QUERY = `#graphql
     }
   }`
 
+const TAG_RE = /<[^>]*>|<[^>]*$/g
+
+function stripMarkup(v) {
+  return v.replace(TAG_RE, ' ')
+}
+
 /** Store text goes to other agents: drop control chars and markup, collapse spaces, cap length. */
 export function cleanStoreText(value, max) {
   if (typeof value !== 'string') return ''
-  return value
-    .replace(/<[^>]*>/g, ' ')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+  let s = stripMarkup(value)
+  // Decode the common entities, then strip again so "&lt;script&gt;" cannot survive as a tag.
+  s = s
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/gi, '&')
+  s = stripMarkup(stripMarkup(s)).replace(/[<>]/g, '')
+  s = s
+    .replace(/\p{Cf}/gu, '')
+    .replace(/[\p{Cc}\u2028\u2029]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, max)
-    .trim()
+  return Array.from(s).slice(0, max).join('').trim()
 }
 
 export function cleanTags(tags) {
@@ -47,19 +61,33 @@ export function cleanTags(tags) {
   return out
 }
 
-function priceOf(v) {
+function num(v) {
   const n = Number(v)
   return Number.isFinite(n) ? n : null
 }
 
 function rowFor(shop, node, storeName, scope) {
   const all = node.variants?.nodes ?? []
-  const variants = scope.length ? all.filter((v) => scope.includes(v.id)) : all
-  const prices = variants.map((v) => priceOf(v.price)).filter((p) => p !== null)
   const range = node.priceRangeV2
-  const min = prices.length ? Math.min(...prices) : priceOf(range?.minVariantPrice?.amount)
-  const max = prices.length ? Math.max(...prices) : priceOf(range?.maxVariantPrice?.amount)
+  let min
+  let max
+  let available
+  if (scope.length) {
+    const variants = all.filter((v) => scope.includes(v.id))
+    // None of the mapped variants exist any more: nothing to list.
+    if (!variants.length) return null
+    const prices = variants.map((v) => num(v.price)).filter((p) => p !== null)
+    if (!prices.length) return null
+    min = Math.min(...prices)
+    max = Math.max(...prices)
+    available = variants.some((v) => v.availableForSale)
+  } else {
+    min = num(range?.minVariantPrice?.amount)
+    max = num(range?.maxVariantPrice?.amount)
+    available = all.some((v) => v.availableForSale)
+  }
   if (min === null || max === null) return null
+  const image = node.featuredImage?.url
   return {
     shop,
     productId: node.id,
@@ -68,13 +96,13 @@ function rowFor(shop, node, storeName, scope) {
     vendor: cleanStoreText(node.vendor, 60),
     productType: cleanStoreText(node.productType, 60),
     tags: cleanTags(node.tags),
-    imageUrl: node.featuredImage?.url ?? null,
+    imageUrl: typeof image === 'string' && image.startsWith('https://') ? image : null,
     minPrice: min.toFixed(2),
     maxPrice: max.toFixed(2),
     currency: range?.minVariantPrice?.currencyCode ?? '',
-    available: variants.some((v) => v.availableForSale),
+    available,
     onlineStoreUrl: node.onlineStoreUrl,
-    storeName: storeName,
+    storeName,
     syncedAt: new Date(),
   }
 }
@@ -98,7 +126,7 @@ export async function syncCatalogItems(admin, prisma, shop, productIds) {
     const batch = ids.slice(i, i + BATCH)
     const response = await admin.graphql(CATALOG_QUERY, { variables: { ids: batch } })
     const json = await response.json()
-    if (!json?.data?.nodes) throw new Error('Admin API returned no data')
+    if (json?.errors?.length || !json?.data?.nodes) throw new Error('Admin API returned no data')
     const storeName = cleanStoreText(json.data.shop?.name, 80)
 
     const mappings = await prisma.productMapping.findMany({
@@ -112,7 +140,7 @@ export async function syncCatalogItems(admin, prisma, shop, productIds) {
       const id = batch[j]
       const node = json.data.nodes[j]
       const row =
-        node && node.status === 'ACTIVE' && node.onlineStoreUrl
+        node && node.status === 'ACTIVE' && typeof node.onlineStoreUrl === 'string' && node.onlineStoreUrl.startsWith('https://')
           ? rowFor(shop, { ...node, id }, storeName, scopeById.get(id) ?? [])
           : null
       if (!row) {
