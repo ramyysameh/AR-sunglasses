@@ -122,8 +122,21 @@ the blocker.
 
 ## Limits and safety
 
-- Writes need a servable plan (same `requireActivePlanForAction` rules,
-  Preview shops get the one free AI model, as in the admin).
+- **Access needs an active plan** (owner decision 2026-12-22,
+  `mcpPlanActive` in `mcpPlan.server.js`): a comped store, or a subscription
+  that is ACTIVE now. The storefront's 7-day grace after a lapse does not
+  count, nor does a half-price month that has ended. The cached
+  `ShopSubscription` row answers; when it says no, Shopify is asked live
+  before refusing, so a missed webhook never locks out a paying store.
+  - Checked at sign-in, after Shopify confirms the person is staff of the
+    store: no plan shows a "Choose a plan" page with the pricing link and
+    issues no code.
+  - Checked on every `/mcp` request: without a plan the connection stays,
+    `get_store_status` still answers, and every other tool returns
+    `{ code: "NO_PLAN", pricingUrl }`. Choosing a plan makes it work again
+    with no new sign-in.
+  - The Help page's AI assistants section shows the same notice and link.
+- Inside a plan, the admin's own limits apply (product limit, AI allowance).
 - AI starts go through `createGeneration`, so the existing per-shop daily,
   weekly and concurrency limits and the lifetime allowance all apply. No new
   spending path exists.
@@ -145,9 +158,13 @@ the blocker.
 ## Rollout
 
 1. Ship behind `MCP_ENABLED_SHOPS` (dev store + Gripz), like earlier features.
-2. Owner tests with Claude on the dev store.
-3. Open to all shops, then do step 1's listing work (MCP directories,
-   llms.txt "For AI agents" section).
+   Done 2026-12-22 (PR #63); the owner's Claude sign-in worked.
+2. Owner tests with Claude on the dev store. Done 2026-12-22.
+3. Limit access to active plans, then set `MCP_ENABLED_SHOPS=*` so every store
+   with a plan can connect. The variable stays as a kill switch: a list
+   narrows it to those stores, and unset means nobody.
+4. Mention it in the plan features on the listing, then do step 1's listing
+   work (MCP directories, llms.txt "For AI agents" section).
 
 ## Owner decisions needed
 

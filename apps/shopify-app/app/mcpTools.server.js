@@ -24,6 +24,7 @@ import {
   LIMITS,
 } from './generations.server'
 import { MESSAGES, STATUS_BY_CODE, codeForPlan, generateFromProduct, shopGidFor } from './generationActions.server'
+import { NO_PLAN_MESSAGE } from './mcpPlan.server'
 
 // The merchant MCP server's tools (spec 2026-12-22-merchant-mcp-server-design.md).
 // Every tool acts for ONE shop, the one the access token was issued for, and
@@ -34,7 +35,7 @@ export const SERVER_INFO = { name: 'ar-try-on', title: 'AR Try-on', version: '1.
 
 export const INSTRUCTIONS = `AR Try-on adds live 3D virtual try-on for glasses and sunglasses to a Shopify store's product pages.
 Each try-on product is mapped to a 3D model. Models come from uploaded .glb files or from "Create with AI", which builds one from 3 or 4 product photos.
-Start with get_store_status. Use find_products to get product ids. AI models count toward the store's plan allowance and daily/weekly limits, so confirm with the merchant before starting one.
+Start with get_store_status. AI assistant access comes with an active plan; without one, tools answer with a link to choose a plan. Use find_products to get product ids. AI models count toward the store's plan allowance and daily/weekly limits, so confirm with the merchant before starting one.
 Creating an AI model takes several minutes: start it with start_ai_model, check it with list_ai_generations, then save_ai_model when its status is "ready".`
 
 const PRODUCT_GID = /^gid:\/\/shopify\/Product\/\d+$/
@@ -94,11 +95,17 @@ const FIND_PRODUCTS_QUERY = `#graphql
   }`
 
 /**
- * @param {{ shop: string, admin: { graphql: Function }, engineUrl: string }} context
+ * @param {{ shop: string, admin: { graphql: Function }, engineUrl: string, planActive: boolean }} context
+ * planActive: whether the store has an active plan (mcpPlan.server.js). Without
+ * one, every tool but get_store_status answers with the plan message, so a
+ * lapsed store stays connected and works again once it chooses a plan.
  */
-export function buildMcpServer({ shop, admin, engineUrl }) {
+export function buildMcpServer({ shop, admin, engineUrl, planActive }) {
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS })
   const plan = () => getAdminPlan(admin, shop)
+  const gated = (name, handler) => guarded(name, (args) => (planActive === true
+    ? handler(args)
+    : fail(NO_PLAN_MESSAGE, { code: 'NO_PLAN', pricingUrl: pricingUrlFor(shop) })))
 
   // ---------------------------------------------------------------- read
 
@@ -120,6 +127,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
       store: shop,
       plan: planName,
       paid,
+      assistantAccess: planActive === true ? 'active' : NO_PLAN_MESSAGE,
       previewTier: planName === PREVIEW_PLAN
         ? 'No plan chosen yet: one product and one free AI model to try. Shoppers see try-on once a plan is chosen.'
         : undefined,
@@ -143,7 +151,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
     description: 'Products that have try-on, with their 3D model, which variants it covers, and status (live, not on theme yet, or the fit needs review).',
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('list_tryon_products', async () => {
+  }, gated('list_tryon_products', async () => {
     const mappings = await listMappings(prisma, shop)
     let products = new Map()
     try {
@@ -173,7 +181,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
     description: "The store's 3D glasses models: name, whether it was made with AI, whether its fit needs review, its size on faces, and which products use it.",
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('list_models', async () => {
+  }, gated('list_models', async () => {
     const [assets, mappings, generated] = await Promise.all([
       prisma.modelAsset.findMany({ where: { shop }, orderBy: { createdAt: 'desc' } }),
       prisma.productMapping.findMany({ where: { shop }, select: { productId: true, modelAssetId: true } }),
@@ -201,7 +209,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
       limit: z.number().int().min(1).max(50).optional().describe('How many to return (default 20).'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('find_products', async ({ query, limit }) => {
+  }, gated('find_products', async ({ query, limit }) => {
     const res = await admin.graphql(FIND_PRODUCTS_QUERY, { variables: { first: limit ?? 20, query: query?.trim() || null } })
     const body = await res.json()
     const nodes = body?.data?.products?.nodes ?? []
@@ -226,7 +234,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
     description: 'The photos on one product, with ids, for choosing the 3 or 4 that start_ai_model uses (front and both sides work best).',
     inputSchema: { productId: z.string().describe('Product id (gid://shopify/Product/... or the number).') },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('list_product_photos', async ({ productId }) => {
+  }, gated('list_product_photos', async ({ productId }) => {
     const gid = toProductGid(productId)
     if (!gid) return fail('That is not a product id.')
     try {
@@ -247,7 +255,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
     description: "A link that opens one product's try-on on the merchant's own phone or computer, for 24 hours, even before a plan is chosen. The product must have try-on.",
     inputSchema: { productId: z.string().describe('Product id (gid://shopify/Product/... or the number).') },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('get_preview_link', async ({ productId }) => {
+  }, gated('get_preview_link', async ({ productId }) => {
     const gid = toProductGid(productId)
     if (!gid) return fail('That is not a product id.')
     const mapping = await prisma.productMapping.findUnique({ where: { shop_productId: { shop, productId: gid } } })
@@ -261,7 +269,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
     description: 'Recent "Create with AI" jobs and their status (queued, running, ready to save, saved, failed). Checking also moves running jobs along.',
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, guarded('list_ai_generations', async () => {
+  }, gated('list_ai_generations', async () => {
     if (!aiGenerationEnabled(shop)) return fail("Create with AI isn't turned on for this store.")
     const rows = await listGenerations(prisma, shop)
     return ok({
@@ -293,7 +301,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
         .describe('ProductVariant GIDs try-on is for. Leave out to keep the current setting (all variants for a new product).'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, guarded('map_model_to_product', async ({ productId, modelId, variantIds }) => {
+  }, gated('map_model_to_product', async ({ productId, modelId, variantIds }) => {
     const gid = toProductGid(productId)
     if (!gid) return fail('That is not a product id.')
     const result = await handleProductAction({
@@ -315,7 +323,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
     description: 'Take try-on off a product. Shoppers stop seeing the Try-On button there. The 3D model is kept.',
     inputSchema: { productId: z.string().describe('Product id (gid://shopify/Product/... or the number).') },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  }, guarded('remove_tryon_from_product', async ({ productId }) => {
+  }, gated('remove_tryon_from_product', async ({ productId }) => {
     const gid = toProductGid(productId)
     if (!gid) return fail('That is not a product id.')
     const existing = await prisma.productMapping.findUnique({ where: { shop_productId: { shop, productId: gid } } })
@@ -333,7 +341,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
       size: z.number().describe(`Size multiplier, ${MODEL_SIZE_MIN} to ${MODEL_SIZE_MAX}; 1 is the automatic fit.`),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, guarded('set_model_size', async ({ modelId, size }) => {
+  }, gated('set_model_size', async ({ modelId, size }) => {
     const value = parseModelSize(size)
     if (value === null) return fail(`Size must be between ${MODEL_SIZE_MIN} and ${MODEL_SIZE_MAX}.`)
     const { count } = await prisma.modelAsset.updateMany({ where: { id: String(modelId), shop }, data: { sizeMultiplier: value } })
@@ -350,7 +358,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
         .describe('3 or 4 photo ids from list_product_photos. Leave out to use the first 4 photos (or 3 if it has 3).'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  }, guarded('start_ai_model', async ({ productId, imageIds }) => {
+  }, gated('start_ai_model', async ({ productId, imageIds }) => {
     if (!aiGenerationEnabled(shop)) return fail("Create with AI isn't turned on for this store.")
     const gid = toProductGid(productId)
     if (!gid) return fail('That is not a product id.')
@@ -389,7 +397,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
       addToProduct: z.boolean().optional().describe('Put the model on its product (default true).'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, guarded('save_ai_model', async ({ generationId, addToProduct }) => {
+  }, gated('save_ai_model', async ({ generationId, addToProduct }) => {
     if (!aiGenerationEnabled(shop)) return fail("Create with AI isn't turned on for this store.")
     const { planName } = await plan()
     try {
@@ -417,7 +425,7 @@ export function buildMcpServer({ shop, admin, engineUrl }) {
     description: 'Throw away an AI model job that has not been saved. Discarding does not use the allowance.',
     inputSchema: { generationId: z.string().describe('Generation id from list_ai_generations.') },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  }, guarded('discard_ai_model', async ({ generationId }) => {
+  }, gated('discard_ai_model', async ({ generationId }) => {
     if (!aiGenerationEnabled(shop)) return fail("Create with AI isn't turned on for this store.")
     try {
       await discardGeneration(prisma, shop, String(generationId))

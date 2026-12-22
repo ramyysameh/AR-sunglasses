@@ -12,7 +12,7 @@ const REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
 const SECRET = 'test-secret'
 
 const db = vi.hoisted(() => {
-  const tables = { mcpClient: [], mcpAuthCode: [], mcpGrant: [], session: [] }
+  const tables = { mcpClient: [], mcpAuthCode: [], mcpGrant: [], session: [], shopSubscription: [] }
   let seq = 0
   const matches = (row, where) => Object.entries(where).every(([k, v]) => (v === null ? row[k] == null : row[k] === v))
   const model = (name, key, defaults) => ({
@@ -46,12 +46,13 @@ const db = vi.hoisted(() => {
     mcpAuthCode: model('mcpAuthCode', 'codeHash', () => ({ usedAt: null })),
     mcpGrant: model('mcpGrant', 'id', () => ({ revokedAt: null, lastUsedAt: null, createdAt: new Date() })),
     session: model('session', 'id', () => ({})),
+    shopSubscription: model('shopSubscription', 'shop', () => ({})),
   }
 })
 
 vi.mock('../app/db.server.js', () => ({ default: db }))
 vi.mock('../app/shopify.server.js', () => ({
-  unauthenticated: { admin: async (shop) => ({ admin: { shop } }) },
+  unauthenticated: { admin: async (shop) => ({ admin: { shop, graphql: async () => Response.json({ data: { currentAppInstallation: { activeSubscriptions: [] } } }) } }) },
   authenticate: {
     webhook: async () => ({ shop: SHOP, topic: 'APP_UNINSTALLED', session: { id: 'offline_demo' } }),
   },
@@ -60,9 +61,9 @@ vi.mock('../app/shopify.server.js', () => ({
 vi.mock('../app/mcpTools.server.js', async () => {
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js')
   return {
-    buildMcpServer: ({ shop }) => {
+    buildMcpServer: ({ shop, planActive }) => {
       const server = new McpServer({ name: 'test', version: '1.0.0' })
-      server.registerTool('whoami', { description: 'shop', inputSchema: {} }, async () => ({ content: [{ type: 'text', text: shop }] }))
+      server.registerTool('whoami', { description: 'shop', inputSchema: {} }, async () => ({ content: [{ type: 'text', text: `${shop} plan=${planActive}` }] }))
       return server
     },
   }
@@ -94,6 +95,7 @@ beforeEach(() => {
   })
   db.reset()
   db.tables.session.push({ id: 'offline_demo', shop: SHOP, isOnline: false })
+  db.tables.shopSubscription.push({ shop: SHOP, status: 'ACTIVE' })
   resetRateLimits()
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     if (String(url) === `https://${SHOP}/admin/oauth/access_token`) {
@@ -248,7 +250,7 @@ describe('connecting an assistant', () => {
     expect((await init.json()).result.serverInfo).toBeTruthy()
 
     const res = await call(mcpRoute, 'action', rpc(tokens.access_token, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }))
-    expect((await res.json()).result.content[0].text).toBe(SHOP)
+    expect((await res.json()).result.content[0].text).toBe(`${SHOP} plan=true`)
   })
 
   it('refreshes, and uninstalling cuts access', async () => {
@@ -265,6 +267,30 @@ describe('connecting an assistant', () => {
 
     await call(uninstalledRoute, 'action', new Request(`${ORIGIN}/webhooks/app/uninstalled`, { method: 'POST' }))
     expect((await call(mcpRoute, 'action', rpc(next.access_token, INIT))).status).toBe(401)
+  })
+
+  it('a store without an active plan is sent to the plans after signing in', async () => {
+    db.tables.shopSubscription = [{ shop: SHOP, status: 'CANCELLED', graceEndsAt: new Date(Date.now() + 86400000) }]
+    const reg = await call(registerRoute, 'action', new Request(`${ORIGIN}/oauth/register`, {
+      method: 'POST', body: JSON.stringify({ redirect_uris: [REDIRECT] }), headers: { 'Content-Type': 'application/json' },
+    }))
+    const { client_id: clientId } = await reg.json()
+    const { signTicket } = await import('../app/mcpAuth.server.js')
+    const state = signTicket('shopify', { clientId, clientName: 'x', shop: SHOP, redirectUri: REDIRECT, codeChallenge: challenge, state: 's', resource: `${ORIGIN}/mcp` })
+    const res = await call(callbackRoute, 'loader', new Request(signedCallbackUrl({ code: 'c', shop: SHOP, state, timestamp: '1' })))
+    expect(res.status).toBe(402)
+    const html = await res.text()
+    expect(html).toContain('Choose a plan')
+    expect(html).toContain('pricing_plans')
+    expect(html).not.toContain('name="ticket"')
+  })
+
+  it('a plan that lapses after connecting keeps the connection but turns the tools off', async () => {
+    const { tokens } = await connectAssistant()
+    db.tables.shopSubscription = [{ shop: SHOP, status: 'CANCELLED' }]
+    const res = await call(mcpRoute, 'action', rpc(tokens.access_token, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whoami', arguments: {} } }))
+    expect(res.status).toBe(200)
+    expect((await res.json()).result.content[0].text).toBe(`${SHOP} plan=false`)
   })
 
   it('cancel sends the assistant access_denied and no code', async () => {
