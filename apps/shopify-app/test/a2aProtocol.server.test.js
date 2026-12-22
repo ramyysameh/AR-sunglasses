@@ -30,7 +30,7 @@ describe('SendMessage', () => {
     expect(json.jsonrpc).toBe('2.0')
     expect(json.id).toBe(7)
     const message = json.result.message
-    expect(message.role).toBe('agent')
+    expect(message.role).toBe('ROLE_AGENT')
     expect(typeof message.messageId).toBe('string')
     expect(message.parts[0].text).toMatch(/^Found 2 frames/)
     expect(message.parts[0].text).toContain('Round Black from Ar Store; Aviator from Other')
@@ -54,11 +54,38 @@ describe('SendMessage', () => {
     expect(search.findTryonFrames).toHaveBeenCalledWith(deps.prisma, { query: 'aviator under 80', maxPrice: undefined, currency: undefined, limit: undefined }, deps.now)
   })
 
-  it('accepts the v0.3 part shapes under the message/send alias', async () => {
+  it('message/send answers in the v0.3 dialect: the result IS the Message', async () => {
     const a = await handleA2aRequest(rpc('message/send', msg([{ kind: 'text', text: 'round' }])), deps)
-    expect(a.json.result.message.parts[0].text).toMatch(/^Found/)
+    const m = a.json.result
+    expect(m.message).toBeUndefined()
+    expect(m).toMatchObject({ kind: 'message', role: 'agent' })
+    expect(typeof m.messageId).toBe('string')
+    expect(m.parts[0]).toMatchObject({ kind: 'text' })
+    expect(m.parts[0].text).toMatch(/^Found/)
+    expect(m.parts[1]).toMatchObject({ kind: 'data' })
+    expect(m.parts[1].data.skill).toBe('find_tryon_frames')
     const b = await handleA2aRequest(rpc('message/send', msg([{ kind: 'data', data: { skill: 'find_tryon_frames', query: 'x' } }])), deps)
-    expect(b.json.result.message.parts[1].data.skill).toBe('find_tryon_frames')
+    expect(b.json.result.parts[1].data.skill).toBe('find_tryon_frames')
+  })
+
+  it('accepts ROLE_USER and v1.0 parts on SendMessage', async () => {
+    const body = rpc('SendMessage', { message: { role: 'ROLE_USER', messageId: 'm', parts: [{ text: 'round' }] } })
+    expect((await handleA2aRequest(body, deps)).json.result.message.role).toBe('ROLE_AGENT')
+  })
+
+  it('falls through to the text part when a data part has no skill', async () => {
+    await handleA2aRequest(rpc('SendMessage', msg([{ data: { note: 'hi' } }, { text: 'aviator' }])), deps)
+    expect(search.findTryonFrames).toHaveBeenCalledWith(deps.prisma, expect.objectContaining({ query: 'aviator' }), deps.now)
+  })
+
+  it('truncates a text query to 100 characters', async () => {
+    await handleA2aRequest(rpc('SendMessage', msg([{ text: 'a'.repeat(250) }])), deps)
+    expect(search.findTryonFrames.mock.calls[0][1].query).toHaveLength(100)
+  })
+
+  it('does not truncate a data-part query (the search rejects it)', async () => {
+    await handleA2aRequest(rpc('SendMessage', msg([{ data: { skill: 'find_tryon_frames', query: 'a'.repeat(250) } }])), deps)
+    expect(search.findTryonFrames.mock.calls[0][1].query).toHaveLength(250)
   })
 
   it('says so when nothing matches', async () => {
@@ -135,5 +162,22 @@ describe('errors', () => {
     expect(r.status).toBe(500)
     expect(r.json.error.code).toBe(-32603)
     expect(JSON.stringify(r.json)).not.toContain('hunter2')
+  })
+})
+
+describe('A2A-Version', () => {
+  const ok = (method, version) => handleA2aRequest(rpc(method, msg([{ text: 'a' }])), { ...deps, version })
+  it('SendMessage allows 1.0 or no header', async () => {
+    for (const v of [undefined, null, '', '1.0']) expect((await ok('SendMessage', v)).status).toBe(200)
+  })
+  it('message/send allows 0.3 or no header', async () => {
+    for (const v of [undefined, null, '', '0.3']) expect((await ok('message/send', v)).status).toBe(200)
+  })
+  it('anything else is VersionNotSupported, HTTP 400', async () => {
+    for (const [m, v] of [['SendMessage', '0.3'], ['SendMessage', '2.0'], ['message/send', '1.0'], ['message/send', 'x']]) {
+      const r = await ok(m, v)
+      expect(r.status).toBe(400)
+      expect(r.json.error.code).toBe(-32009)
+    }
   })
 })

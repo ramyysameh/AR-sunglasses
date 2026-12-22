@@ -38,7 +38,10 @@ export const AGENT_CARD = {
 
 const OPEN_NOTE = "Open a frame's tryOnUrl on the shopper's own phone or computer to try it on."
 const SKILLS = new Set(['find_tryon_frames', 'get_tryon_link'])
-const METHODS = new Set(['SendMessage', 'message/send'])
+const MAX_TEXT_QUERY = 100
+const VERSION_NOT_SUPPORTED = -32009 // VersionNotSupportedError, spec v1.0.1 section 5.4
+// Two wire dialects: SendMessage is v1.0, message/send is the v0.3 alias.
+const DIALECT = { SendMessage: { versionOk: (v) => !v || /^1\.0(\.\d+)?$/.test(v), name: '1.0' }, 'message/send': { versionOk: (v) => !v || /^0\.3(\.\d+)?$/.test(v), name: '0.3' } }
 
 class RpcError extends Error {
   constructor(code, message, status = 200) {
@@ -62,14 +65,15 @@ function pickRequest(params) {
   const parts = message.parts
   if (!Array.isArray(parts) || parts.length === 0) throw new RpcError(-32602, 'message.parts must be a non-empty array.')
 
-  const dataPart = parts.find((p) => isObject(p) && isObject(p.data) && (p.kind === undefined || p.kind === 'data'))
+  // A data part only steers the call when it names a skill; otherwise fall through to text.
+  const dataPart = parts.find((p) => isObject(p) && isObject(p.data) && 'skill' in p.data && (p.kind === undefined || p.kind === 'data'))
   if (dataPart) {
     const { skill, ...rest } = dataPart.data
     if (!SKILLS.has(skill)) throw new RpcError(-32602, 'data.skill must be "find_tryon_frames" or "get_tryon_link".')
     return { skill, input: rest }
   }
   const textPart = parts.find((p) => isObject(p) && typeof p.text === 'string' && (p.kind === undefined || p.kind === 'text'))
-  if (textPart) return { skill: 'find_tryon_frames', input: { query: textPart.text } }
+  if (textPart) return { skill: 'find_tryon_frames', input: { query: textPart.text.trim().slice(0, MAX_TEXT_QUERY) } }
   throw new RpcError(-32602, 'Send a text part with what to search for, or a data part with a "skill".')
 }
 
@@ -113,23 +117,30 @@ async function runSkill({ skill, input }, { prisma, now }) {
  * @param {unknown} body already-parsed JSON
  * @returns {Promise<{status: number, json: object}>}
  */
-export async function handleA2aRequest(body, { prisma, now = new Date() } = {}) {
+export async function handleA2aRequest(body, { prisma, now = new Date(), version } = {}) {
   if (Array.isArray(body)) return failure(null, -32600, 'Batch requests are not supported.')
   if (!isObject(body) || body.jsonrpc !== '2.0' || typeof body.method !== 'string') {
     return failure(null, -32600, 'Invalid JSON-RPC request.')
   }
   const id = typeof body.id === 'string' || typeof body.id === 'number' ? body.id : null
-  if (!METHODS.has(body.method)) return failure(id, -32601, 'Method not found.')
+  const dialect = Object.hasOwn(DIALECT, body.method) ? DIALECT[body.method] : null
+  if (!dialect) return failure(id, -32601, 'Method not found.')
+  const requested = typeof version === 'string' ? version.trim() : ''
+  if (!dialect.versionOk(requested)) {
+    return failure(id, VERSION_NOT_SUPPORTED, `A2A-Version "${requested}" is not supported on ${body.method}. Use ${dialect.name}.`, 400)
+  }
 
   try {
     const request = pickRequest(body.params)
     const { text, data } = await runSkill(request, { prisma, now })
     console.info(`a2a: skill=${request.skill}`)
-    const message = {
-      role: 'agent',
-      messageId: randomUUID(),
-      parts: [{ text }, { data, mediaType: 'application/json' }],
+    const messageId = randomUUID()
+    if (body.method === 'message/send') {
+      // v0.3: the result IS the Message.
+      const message = { kind: 'message', role: 'agent', messageId, parts: [{ kind: 'text', text }, { kind: 'data', data }] }
+      return { status: 200, json: { jsonrpc: '2.0', id, result: message } }
     }
+    const message = { role: 'ROLE_AGENT', messageId, parts: [{ text }, { data, mediaType: 'application/json' }] }
     return { status: 200, json: { jsonrpc: '2.0', id, result: { message } } }
   } catch (error) {
     if (error instanceof RpcError) return failure(id, error.code, error.message, error.status)
