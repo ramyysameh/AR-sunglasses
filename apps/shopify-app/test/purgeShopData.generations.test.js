@@ -35,6 +35,10 @@ describe('purgeShopData and AI generations', () => {
       { shop: 'other.myshopify.com', clientKey: 'k2' },
     ]
     const offRows = [{ shop: SHOP, productId: 'gid://shopify/Product/1' }, { shop: 'other.myshopify.com', productId: 'gid://shopify/Product/2' }]
+    const visitRows = [
+      { shop: SHOP, day: '2026-12-23', source: 'qr' },
+      { shop: 'other.myshopify.com', day: '2026-12-23', source: 'qr' },
+    ]
     const prisma = {
       modelAsset: table([{ shop: SHOP, storageRef: 'a.glb' }]),
       productMapping: table([]),
@@ -46,6 +50,7 @@ describe('purgeShopData and AI generations', () => {
       openAiUsage: table([]),
       mcpGrant: table([]),
       mcpAuthCode: table([]),
+      tryonPageVisit: table(visitRows),
     }
 
     const result = await purgeShopData(prisma, SHOP)
@@ -58,6 +63,8 @@ describe('purgeShopData and AI generations', () => {
     expect(result.photoTryons).toBe(1)
     expect(photoRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
     expect(offRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
+    // Anonymous page-visit counts are per-shop rows too; other shops' stay.
+    expect(visitRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
   })
 
   it('does not delete the free model claim', async () => {
@@ -73,6 +80,7 @@ describe('purgeShopData and AI generations', () => {
       openAiUsage: table([]),
       mcpGrant: table([]),
       mcpAuthCode: table([]),
+      tryonPageVisit: table([]),
       freeModelClaim: table(claimRows),
     }
 

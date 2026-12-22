@@ -255,3 +255,17 @@ model McpGrant {
 
   @@index([shop])
 }
+
+// Anonymous daily page-view totals for the public shopper try-on page, per
+// store and source. No IP, user agent, cookie, product or time of day is
+// stored, only the UTC date and a counter. Deleted by shop/redact.
+model TryonPageVisit {
+  id     String   @id @default(uuid())
+  shop   String
+  day    DateTime @db.Date
+  source String
+  count  Int      @default(0)
+
+  @@unique([shop, day, source])
+  @@index([shop, day])
+}
