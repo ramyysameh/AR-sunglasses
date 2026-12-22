@@ -15,8 +15,13 @@ export const BUDGET_MS = 50_000
 export async function runCatalogSync({ prisma, getAdmin, now = Date.now, budgetMs = BUDGET_MS, sync = syncCatalogItems }) {
   const started = now()
 
+  // Shops with try-on products, plus shops that still have catalog rows but no
+  // mapping left (the merchant removed their last one) so those rows get pruned.
+  // Only shops with an offline session: an uninstalled shop's rows are left
+  // alone -- search already excludes them and shop/redact purges them later.
   const mappedShops = await prisma.productMapping.findMany({ distinct: ['shop'], select: { shop: true } })
-  const names = mappedShops.map((r) => r.shop)
+  const catalogShops = await prisma.tryonCatalogItem.findMany({ distinct: ['shop'], select: { shop: true } })
+  const names = [...new Set([...mappedShops, ...catalogShops].map((r) => r.shop))]
   const sessions = names.length
     ? await prisma.session.findMany({ where: { isOnline: false, shop: { in: names } }, distinct: ['shop'], select: { shop: true } })
     : []
@@ -35,13 +40,21 @@ export async function runCatalogSync({ prisma, getAdmin, now = Date.now, budgetM
   for (const shop of queue) {
     if (shopsDone > 0 && now() - started >= budgetMs) break
     try {
-      const mapped = (await prisma.productMapping.findMany({ where: { shop }, select: { productId: true } })).map((r) => r.productId)
-      const { admin } = await getAdmin(shop)
-      const result = await sync(admin, prisma, shop, mapped)
-      upserted += result.upserted
-      deleted += result.deleted
-      const orphans = await prisma.tryonCatalogItem.deleteMany({ where: { shop, productId: { notIn: mapped } } })
-      deleted += orphans.count
+      const mappedIds = async () =>
+        (await prisma.productMapping.findMany({ where: { shop }, select: { productId: true } })).map((r) => r.productId)
+      const before = await mappedIds()
+      if (before.length === 0) {
+        // Nothing mapped any more: clear the shop's rows, no Admin call needed.
+        deleted += (await prisma.tryonCatalogItem.deleteMany({ where: { shop } })).count
+      } else {
+        const { admin } = await getAdmin(shop)
+        const result = await sync(admin, prisma, shop, before)
+        upserted += result.upserted
+        deleted += result.deleted
+        // Re-read after the sync: a product mapped while it ran must keep its row.
+        const fresh = await mappedIds()
+        deleted += (await prisma.tryonCatalogItem.deleteMany({ where: { shop, productId: { notIn: fresh } } })).count
+      }
     } catch (error) {
       errors++
       console.error('catalog sweep failed for shop', shop, error)

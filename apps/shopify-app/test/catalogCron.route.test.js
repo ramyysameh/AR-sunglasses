@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   shops: [],
+  catalogOnly: [],
   mapped: {},
   cursor: null,
   cursorDeleted: false,
@@ -18,9 +19,12 @@ h.prisma = {
     }),
   },
   session: {
-    findMany: vi.fn(async () => h.shops.map((shop) => ({ shop }))),
+    findMany: vi.fn(async () => [...h.shops, ...h.catalogOnly].map((shop) => ({ shop }))),
   },
-  tryonCatalogItem: { deleteMany: vi.fn(async () => ({ count: 2 })) },
+  tryonCatalogItem: {
+    findMany: vi.fn(async () => [...h.shops, ...h.catalogOnly].map((shop) => ({ shop }))),
+    deleteMany: vi.fn(async () => ({ count: 2 })),
+  },
   cronCursor: {
     findUnique: vi.fn(async () => (h.cursor ? { name: 'catalog-sync', value: h.cursor } : null)),
     upsert: vi.fn(async ({ create }) => {
@@ -45,6 +49,7 @@ const req = (auth) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.catalogOnly = []
   h.shops = ['a.myshopify.com', 'b.myshopify.com', 'c.myshopify.com']
   h.mapped = { 'a.myshopify.com': ['gid://shopify/Product/1'], 'b.myshopify.com': ['gid://shopify/Product/2', 'gid://shopify/Product/3'], 'c.myshopify.com': ['gid://shopify/Product/4'] }
   h.cursor = null
@@ -144,5 +149,33 @@ describe('runCatalogSync', () => {
     expect(out.errors).toBe(1)
     expect(h.sync.mock.calls.map((c) => c[2])).toEqual(['b.myshopify.com', 'c.myshopify.com'])
     spy.mockRestore()
+  })
+
+  it('clears the rows of a shop that has catalog rows but no mappings, with no Admin call', async () => {
+    h.catalogOnly = ['z.myshopify.com']
+    const out = await run(() => 0)
+    expect(h.prisma.tryonCatalogItem.deleteMany).toHaveBeenCalledWith({ where: { shop: 'z.myshopify.com' } })
+    expect(h.unauth).not.toHaveBeenCalledWith('z.myshopify.com')
+    expect(out.shopsDone).toBe(4)
+  })
+
+  it('leaves the rows of a shop with no offline session alone', async () => {
+    h.catalogOnly = ['gone.myshopify.com']
+    h.prisma.session.findMany.mockImplementationOnce(async () => h.shops.map((shop) => ({ shop })))
+    await run(() => 0)
+    const pruned = h.prisma.tryonCatalogItem.deleteMany.mock.calls.map((c) => c[0].where.shop)
+    expect(pruned).not.toContain('gone.myshopify.com')
+  })
+
+  it('keeps the row of a product that was mapped while the sync ran', async () => {
+    h.shops = ['a.myshopify.com']
+    h.sync.mockImplementation(async () => {
+      h.mapped['a.myshopify.com'] = ['gid://shopify/Product/1', 'gid://shopify/Product/NEW']
+      return { upserted: 1, deleted: 0 }
+    })
+    await run(() => 0)
+    expect(h.prisma.tryonCatalogItem.deleteMany).toHaveBeenCalledWith({
+      where: { shop: 'a.myshopify.com', productId: { notIn: ['gid://shopify/Product/1', 'gid://shopify/Product/NEW'] } },
+    })
   })
 })

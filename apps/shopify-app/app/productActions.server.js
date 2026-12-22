@@ -5,7 +5,7 @@ import { deleteMappingWithRecovery } from './productMappingRecovery.server'
 import { getAdminPlan, planLimit, PREVIEW_PLAN } from './billing.server'
 import { resolveVariantScope } from './productVariants.server'
 import { parseVariantIdsField } from './variantScope'
-import { syncCatalogItemSafely } from './catalogSync.server.js'
+import { syncCatalogItemSafely, deleteCatalogItemSafely } from './catalogSync.server.js'
 
 // The variants the merchant picked, checked against Shopify. `variantIds: null`
 // when the form had no variant field (Change model), so the stored scope stays.
@@ -133,5 +133,6 @@ export async function handleProductAction({ request, admin, shop }) {
     productId,
   })
   if (deleteError) return deleteError
+  await deleteCatalogItemSafely(prisma, shop, productId)
   return { unmapped: true }
 }
