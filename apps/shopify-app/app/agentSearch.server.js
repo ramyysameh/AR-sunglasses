@@ -262,9 +262,23 @@ export async function findTryonFrames(prisma, input, now = new Date()) {
     take: MAX_CANDIDATES,
   })
   if (rows.length >= MAX_CANDIDATES) console.warn(`[agentSearch] candidate cap ${MAX_CANDIDATES} reached`)
-  const excludedOtherCurrency = cur
-    ? await prisma.tryonCatalogItem.count({ where: { ...common, currency: { not: cur } } })
-    : 0
+  // Other-currency frames that would have matched the query (same candidate
+  // query, same JS matcher; a query of only ignored words counts all).
+  let excludedOtherCurrency = 0
+  if (cur) {
+    const others = await prisma.tryonCatalogItem.findMany({
+      where: { ...common, currency: { not: cur } },
+      select: CATALOG_SELECT,
+      orderBy: { syncedAt: 'desc' },
+      take: MAX_CANDIDATES,
+    })
+    for (const r of others) {
+      if (!byShop.get(r.shop)?.has(r.productId) || r.available !== true || !isFresh(r, now)) continue
+      if (String(r.currency).toUpperCase() === cur) continue
+      if (words.length && !rankInfo(r, words)) continue
+      excludedOtherCurrency += 1
+    }
+  }
 
   const scored = []
   for (const r of rows) {

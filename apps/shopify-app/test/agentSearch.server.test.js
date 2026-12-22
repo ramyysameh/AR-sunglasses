@@ -45,7 +45,6 @@ function fake({ catalog = [], sessions = [], settings = [], mappings = [] } = {}
     shopSetting: { findMany: vi.fn(async ({ where }) => settings.filter((s) => matches(s, where))) },
     tryonCatalogItem: {
       findMany: vi.fn(async ({ where, take }) => catalog.filter((r) => matches(r, where)).slice(0, take ?? 1e9)),
-      count: vi.fn(async ({ where }) => catalog.filter((r) => matches(r, where)).length),
       findFirst: vi.fn(async ({ where }) => catalog.find((r) => matches(r, where)) ?? null),
     },
     shopSubscription: {
@@ -143,6 +142,19 @@ describe('findTryonFrames: matching and ranking', () => {
     const out = await findTryonFrames(db, { query: 'round', maxPrice: 80, currency: 'USD' }, NOW)
     expect(out.frames.map((f) => f.title)).toEqual(['Round U'])
     expect(out.excludedOtherCurrency).toBe(185)
+  })
+
+  it('counts only other-currency rows that match the query words', async () => {
+    const egp = Array.from({ length: 185 }, (_, i) =>
+      item(A, { title: i < 3 ? 'Round E' : `Square ${i}`, currency: 'EGP', minPrice: decimal(5) }),
+    )
+    const usd = item(A, { title: 'Round U' })
+    const rows = [...egp, usd]
+    const db = fake({ catalog: rows, sessions: [sess(A)], mappings: rows.map((r) => mapOf(r)) })
+    const out = await findTryonFrames(db, { query: 'round', maxPrice: 80, currency: 'USD' }, NOW)
+    expect(out.excludedOtherCurrency).toBe(3)
+    const all = await findTryonFrames(db, { query: 'sunglasses', maxPrice: 80, currency: 'USD' }, NOW)
+    expect(all.excludedOtherCurrency).toBe(185)
   })
 
   it('returns empty without a catalog query when nothing is mapped', async () => {
