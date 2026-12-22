@@ -1,0 +1,142 @@
+// Logic behind the public shopper try-on page (/try/<store>/<handle>), kept out
+// of the route so it can be tested without the router or the Shopify library.
+//
+// The page is public: the only inputs are the URL (store, handle, ?size,
+// ?utm_source) and the Referer header. Everything else comes from our own
+// database and the shop's Admin API, and a shop is only ever queried when it
+// has an offline session (it installed the app), so a stranger cannot make us
+// call the Admin API for arbitrary names.
+
+import { getShopSubscription, hasFreeAccess, isServable } from './billing.server'
+import { isValidHandle, parseTryonSize, shopperLinkUrl, visitSource } from './shopperLink.js'
+import { variantNumericId } from './variantScope.js'
+import { recordTryonPageVisit } from './tryonPageVisits.server.js'
+
+const STORE_RE = /^[a-z0-9][a-z0-9-]*$/
+const CACHE_TTL_MS = 60_000
+const CACHE_MAX_ENTRIES = 500
+
+const PRODUCT_QUERY = `#graphql
+  query TryonPageProduct($handle: String!) {
+    shop { name primaryDomain { url } }
+    productByIdentifier(identifier: { handle: $handle }) {
+      id
+      title
+      status
+      onlineStoreUrl
+      featuredImage { url altText }
+      variants(first: 100) { nodes { id title availableForSale } }
+    }
+  }`
+
+const productCache = new Map()
+
+export function clearTryonPageCache() {
+  productCache.clear()
+}
+
+async function defaultAdminFor(shop) {
+  const { unauthenticated } = await import('./shopify.server')
+  return unauthenticated.admin(shop)
+}
+
+/** Shop + product from the Admin API, cached per instance for 60 s. Throws on failure (never cached). */
+async function lookupProduct({ shop, handle, adminFor, now }) {
+  const key = `${shop}|${handle}`
+  const hit = productCache.get(key)
+  if (hit && now.getTime() - hit.at < CACHE_TTL_MS) return hit.value
+
+  const { admin } = await adminFor(shop)
+  const response = await admin.graphql(PRODUCT_QUERY, { variables: { handle } })
+  const json = await response.json()
+  if (json?.errors?.length || !json?.data) throw new Error('Admin API returned no data')
+  const value = { shop: json.data.shop ?? null, product: json.data.productByIdentifier ?? null }
+
+  if (productCache.size >= CACHE_MAX_ENTRIES) productCache.delete(productCache.keys().next().value)
+  productCache.set(key, { at: now.getTime(), value })
+  return value
+}
+
+/**
+ * @returns {Promise<
+ *   | { status: 404 }
+ *   | { status: 200, kind: 'unavailable', storeName?: string, linkUrl: string }
+ *   | { status: 200, kind: 'tryon', shop: string, storeName: string, title: string,
+ *       imageUrl: string|null, imageAlt: string, productGid: string, onlineStoreUrl: string,
+ *       cartBase: string, variants: {id: string, numericId: string, title: string}[],
+ *       size: number, pageUrl: string }
+ * >}
+ */
+export async function loadTryonPage({ db, store, handle, searchParams, referer, now = new Date(), adminFor = defaultAdminFor }) {
+  if (typeof store !== 'string' || !STORE_RE.test(store) || !isValidHandle(handle)) return { status: 404 }
+  const shop = `${store}.myshopify.com`
+
+  const installed = await db.session.findFirst({ where: { shop, isOnline: false }, select: { id: true } })
+  if (!installed) return { status: 404 }
+
+  const shopHome = `https://${shop}/`
+  const productPage = `https://${shop}/products/${handle}`
+
+  // A lookup failure means no camera, never a free pass.
+  let servable = false
+  try {
+    servable = hasFreeAccess(shop, now) || isServable(await getShopSubscription(db, shop), now)
+  } catch (error) {
+    console.error('try page: plan lookup failed', error)
+  }
+  if (!servable) return { status: 200, kind: 'unavailable', linkUrl: productPage }
+
+  let looked
+  try {
+    looked = await lookupProduct({ shop, handle, adminFor, now })
+  } catch (error) {
+    console.error('try page: product lookup failed', error)
+    return { status: 200, kind: 'unavailable', linkUrl: shopHome }
+  }
+  const { product } = looked
+  const storeName = looked.shop?.name || store
+  if (!product || product.status !== 'ACTIVE' || !product.onlineStoreUrl) {
+    return { status: 200, kind: 'unavailable', storeName, linkUrl: shopHome }
+  }
+
+  let mapping
+  try {
+    mapping = await db.productMapping.findUnique({
+      where: { shop_productId: { shop, productId: product.id } },
+      select: { variantIds: true },
+    })
+  } catch (error) {
+    console.error('try page: mapping lookup failed', error)
+    return { status: 200, kind: 'unavailable', storeName, linkUrl: product.onlineStoreUrl }
+  }
+  if (!mapping) return { status: 200, kind: 'unavailable', storeName, linkUrl: product.onlineStoreUrl }
+
+  const scope = mapping.variantIds ?? []
+  const variants = (product.variants?.nodes ?? [])
+    .filter((v) => v.availableForSale && (scope.length === 0 || scope.includes(v.id)))
+    .map((v) => ({ id: v.id, numericId: variantNumericId(v.id), title: v.title }))
+    .filter((v) => v.numericId)
+
+  const source = visitSource({ utmSource: searchParams?.get?.('utm_source'), referer })
+  try {
+    await recordTryonPageVisit(db, { shop, source, now })
+  } catch {
+    // counting must never break the page
+  }
+
+  return {
+    status: 200,
+    kind: 'tryon',
+    shop,
+    storeName,
+    title: product.title,
+    imageUrl: product.featuredImage?.url ?? null,
+    imageAlt: product.featuredImage?.altText || product.title,
+    productGid: product.id,
+    onlineStoreUrl: product.onlineStoreUrl,
+    cartBase: (looked.shop?.primaryDomain?.url || `https://${shop}`).replace(/\/+$/, ''),
+    variants,
+    size: parseTryonSize(searchParams?.get?.('size')),
+    pageUrl: shopperLinkUrl(shop, handle),
+  }
+}

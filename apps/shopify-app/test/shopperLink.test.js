@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  TRYON_PROXY_PATH,
+  TRY_PAGE_ORIGIN,
   isValidHandle,
   parseTryonSize,
   shopperLinkUrl,
@@ -29,38 +29,35 @@ describe('parseTryonSize', () => {
 })
 
 describe('shopperLinkUrl', () => {
-  it('builds a bare link', () => {
-    expect(TRYON_PROXY_PATH).toBe('/apps/try-on')
-    expect(shopperLinkUrl('https://shop.com', 'classic-aviator')).toBe(
-      'https://shop.com/apps/try-on/classic-aviator',
-    )
+  const O = 'https://ar-sunglasses-tryon.vercel.app'
+  it('builds a bare link on our domain', () => {
+    expect(TRY_PAGE_ORIGIN).toBe(O)
+    expect(shopperLinkUrl('gripz-co.myshopify.com', 'classic-aviator')).toBe(`${O}/try/gripz-co/classic-aviator`)
   })
   it('adds size and utm_source', () => {
-    expect(shopperLinkUrl('https://shop.com', 'classic-aviator', { size: 1.6, source: 'store' })).toBe(
-      'https://shop.com/apps/try-on/classic-aviator?size=1.6&utm_source=store',
+    expect(shopperLinkUrl('gripz-co.myshopify.com', 'classic-aviator', { size: 1.6, source: 'store' })).toBe(
+      `${O}/try/gripz-co/classic-aviator?size=1.6&utm_source=store`,
     )
   })
   it('omits size when it is 1', () => {
-    expect(shopperLinkUrl('https://shop.com', 'a', { size: 1 })).toBe('https://shop.com/apps/try-on/a')
+    expect(shopperLinkUrl('a.myshopify.com', 'a', { size: 1 })).toBe(`${O}/try/a/a`)
   })
   it.each(['"><script>', '../x', 'a?b', '{{x}}', 'Bad', ''])('throws on bad handle %j', (h) => {
-    expect(() => shopperLinkUrl('https://shop.com', h)).toThrow(TypeError)
+    expect(() => shopperLinkUrl('a.myshopify.com', h)).toThrow(TypeError)
   })
-  it.each(['javascript:alert(1)', 'http://shop.com', 'garbage', 'https://s.com"><img'])('throws on bad origin %j', (o) => {
-    expect(() => shopperLinkUrl(o, 'a')).toThrow(TypeError)
-  })
-  it('drops path, query and fragment from the origin', () => {
-    expect(shopperLinkUrl('https://shop.com/some/path?q=1#f', 'h')).toBe('https://shop.com/apps/try-on/h')
-  })
+  it.each(['evil.com', 'a.myshopify.com.evil.com', '"><x.myshopify.com', 'https://a.myshopify.com', '', '.myshopify.com', 'A.myshopify.com'])(
+    'throws on bad shop %j',
+    (shop) => {
+      expect(() => shopperLinkUrl(shop, 'a')).toThrow(TypeError)
+    },
+  )
   it('clamps and sanitises size', () => {
-    expect(shopperLinkUrl('https://shop.com', 'a', { size: 99 })).toBe('https://shop.com/apps/try-on/a?size=2.5')
-    expect(shopperLinkUrl('https://shop.com', 'a', { size: NaN })).toBe('https://shop.com/apps/try-on/a')
-    expect(shopperLinkUrl('https://shop.com', 'a', { size: 'abc' })).toBe('https://shop.com/apps/try-on/a')
-    expect(shopperLinkUrl('https://shop.com', 'a', { size: Infinity })).toBe('https://shop.com/apps/try-on/a')
-    expect(shopperLinkUrl('https://shop.com', 'a', { size: 1.6 })).toBe('https://shop.com/apps/try-on/a?size=1.6')
-  })
-  it('does not double the slash', () => {
-    expect(shopperLinkUrl('https://shop.com/', 'a')).toBe('https://shop.com/apps/try-on/a')
+    const s = 'a.myshopify.com'
+    expect(shopperLinkUrl(s, 'a', { size: 99 })).toBe(`${O}/try/a/a?size=2.5`)
+    expect(shopperLinkUrl(s, 'a', { size: NaN })).toBe(`${O}/try/a/a`)
+    expect(shopperLinkUrl(s, 'a', { size: 'abc' })).toBe(`${O}/try/a/a`)
+    expect(shopperLinkUrl(s, 'a', { size: Infinity })).toBe(`${O}/try/a/a`)
+    expect(shopperLinkUrl(s, 'a', { size: 1.6 })).toBe(`${O}/try/a/a?size=1.6`)
   })
 })
 

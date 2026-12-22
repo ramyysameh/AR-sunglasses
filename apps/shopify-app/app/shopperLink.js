@@ -1,11 +1,12 @@
 // Shared by server and admin UI: no server-only imports.
 
-export const TRYON_PROXY_PATH = '/apps/try-on'
+export const TRY_PAGE_ORIGIN = 'https://ar-sunglasses-tryon.vercel.app'
 
 const MIN_SIZE = 0.5
 const MAX_SIZE = 2.5
 const MAX_HANDLE_LENGTH = 255
 const HANDLE_RE = /^[a-z0-9][a-z0-9-]*$/
+const SHOP_RE = /^([a-z0-9][a-z0-9-]*)\.myshopify\.com$/
 
 const BUCKETS = [
   'chatgpt',
@@ -49,16 +50,14 @@ export function isValidHandle(handle) {
   )
 }
 
-export function shopperLinkUrl(storeOrigin, handle, opts = {}) {
+/**
+ * The public try-on page link on our own domain.
+ * @param {string} shop the store's myshopify domain, e.g. gripz-co.myshopify.com
+ */
+export function shopperLinkUrl(shop, handle, opts = {}) {
   if (!isValidHandle(handle)) throw new TypeError('Invalid handle')
-  let origin
-  try {
-    const url = new URL(String(storeOrigin))
-    if (url.protocol !== 'https:') throw new TypeError('Origin must be https')
-    origin = url.origin
-  } catch {
-    throw new TypeError('Invalid store origin')
-  }
+  const match = typeof shop === 'string' ? SHOP_RE.exec(shop) : null
+  if (!match) throw new TypeError('Invalid shop')
   const params = []
   if (opts.size !== undefined && opts.size !== null) {
     const size = parseTryonSize(typeof opts.size === 'number' ? opts.size : String(opts.size))
@@ -66,7 +65,7 @@ export function shopperLinkUrl(storeOrigin, handle, opts = {}) {
   }
   if (opts.source) params.push(`utm_source=${encodeURIComponent(opts.source)}`)
   const qs = params.length ? `?${params.join('&')}` : ''
-  return `${origin}${TRYON_PROXY_PATH}/${handle}${qs}`
+  return `${TRY_PAGE_ORIGIN}/try/${match[1]}/${handle}${qs}`
 }
 
 function hostOf(value) {

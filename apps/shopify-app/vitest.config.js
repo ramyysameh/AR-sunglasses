@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config'
 import { loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => ({
+  // Route tests render .jsx components; the app build uses the automatic runtime.
+  esbuild: { jsx: 'automatic' },
   test: {
     environment: 'node',
     include: ['test/**/*.test.js'],
