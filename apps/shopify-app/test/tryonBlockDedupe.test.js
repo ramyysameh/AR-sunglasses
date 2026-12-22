@@ -257,7 +257,9 @@ describe('try-on button after the theme swaps in new markup', () => {
   })
 
   it('ties each button to its dialog declaratively', () => {
-    expect(liquid).toMatch(/class="ar-tryon__open"[^>]*commandfor="\{\{ dialog_id \}\}" command="show-modal"/)
+    // The live try-on control is a link (to the shopper try-on page), which
+    // commandfor cannot drive: it names its dialog for the script instead.
+    expect(liquid).toMatch(/<a class="ar-tryon__open"[^>]*data-ar-tryon-dialog="\{\{ dialog_id \}\}"/)
     expect(liquid).toMatch(/class="ar-tryon__close"[^>]*commandfor="\{\{ dialog_id \}\}" command="close"/)
     expect(liquid).toMatch(/<dialog id="\{\{ dialog_id \}\}"/)
   })
