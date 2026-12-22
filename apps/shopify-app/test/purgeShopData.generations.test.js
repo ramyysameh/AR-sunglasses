@@ -44,6 +44,8 @@ describe('purgeShopData and AI generations', () => {
       photoTryon: table(photoRows),
       photoTryonOff: table(offRows),
       openAiUsage: table([]),
+      mcpGrant: table([]),
+      mcpAuthCode: table([]),
     }
 
     const result = await purgeShopData(prisma, SHOP)
@@ -69,6 +71,8 @@ describe('purgeShopData and AI generations', () => {
       photoTryon: table([]),
       photoTryonOff: table([]),
       openAiUsage: table([]),
+      mcpGrant: table([]),
+      mcpAuthCode: table([]),
       freeModelClaim: table(claimRows),
     }
 

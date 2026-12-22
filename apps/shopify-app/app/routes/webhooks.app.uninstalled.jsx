@@ -1,5 +1,6 @@
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { revokeShopGrants } from "../mcpAuth.server";
 
 /**
  * Uninstall revokes access. It deliberately does NOT purge the merchant's
@@ -23,6 +24,10 @@ export const action = async ({ request }) => {
   if (session) {
     await db.session.deleteMany({ where: { shop } });
   }
+
+  // Connected AI assistants stop working at once. Revoked, not deleted:
+  // shop/redact erases the rows. Runs whether or not a session was found.
+  await revokeShopGrants(db, shop);
 
   return new Response();
 };

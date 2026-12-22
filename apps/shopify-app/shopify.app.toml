@@ -68,4 +68,9 @@ allowed_sources = [ "https://ar-sunglasses-tryon.vercel.app" ]
 [auth]
 # Path is /auth/callback, not the legacy /api/auth: shopify.server.js sets
 # authPathPrefix "/auth", so OAuth returns through app/routes/auth.$.jsx.
-redirect_urls = [ "https://ar-sunglasses-tryon.vercel.app/auth/callback" ]
+# /oauth/shopify-callback: merchant sign-in for AI assistants (MCP server,
+# routes/oauth.shopify-callback.jsx). Needs `shopify app deploy` to take effect.
+redirect_urls = [
+  "https://ar-sunglasses-tryon.vercel.app/auth/callback",
+  "https://ar-sunglasses-tryon.vercel.app/oauth/shopify-callback",
+]
