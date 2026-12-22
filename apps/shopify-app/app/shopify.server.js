@@ -43,9 +43,11 @@ const shopify = shopifyApp(appConfig());
  * and every later webhook for the shop -- the cancel-on-uninstall
  * app_subscriptions/update, shop/redact 48h later -- would hit the same 500.
  *
- * No webhook handler calls the Admin API (they only read shop, topic, payload
- * and, for scopes_update, session.id), so they never needed a fresh token.
- * If one ever does, use unauthenticated.admin(shop), which refreshes.
+ * Most webhook handlers never call the Admin API (they read shop, topic,
+ * payload and, for scopes_update, session.id), so they do not need a fresh
+ * token. The exception is products/update, which calls the Admin API through
+ * unauthenticated.admin(shop); that path refreshes the token itself. Any new
+ * handler that needs the Admin API must do the same.
  */
 const webhookShopify = shopifyApp({
   ...appConfig(),

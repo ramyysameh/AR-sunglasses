@@ -24,10 +24,19 @@ const PLAN_CACHE_MS = 60 * 1000
 const SHOP_RE = /^([a-z0-9][a-z0-9-]*)\.myshopify\.com$/
 
 const planCache = new Map()
+// Public-search caches (per instance): the eligible-shops set and the ready
+// (shop -> productIds) map. One entry each, keyed by a 60 s time bucket, so
+// they cannot grow. Catalog rows are never cached.
+let eligibleCache = null
+let readyCache = null
 
 export function clearAgentSearchCache() {
   planCache.clear()
+  eligibleCache = null
+  readyCache = null
 }
+
+const bucketOf = (now) => Math.floor(now.getTime() / PLAN_CACHE_MS)
 
 function excludedShops() {
   const set = new Set(DEFAULT_EXCLUDED)
@@ -220,33 +229,46 @@ export async function findTryonFrames(prisma, input, now = new Date()) {
   const { words, max, cur, limit } = parseSearchInput(input)
 
   // 1. Shop eligibility: offline session, not excluded, not opted out, plan ok.
-  const excluded = excludedShops()
-  const sessions = await prisma.session.findMany({
-    where: { isOnline: false },
-    select: { shop: true },
-    distinct: ['shop'],
-  })
-  const optedOut = new Set(
-    (await prisma.shopSetting.findMany({ where: { listedInAgentSearch: false }, select: { shop: true } })).map((s) =>
-      s.shop.toLowerCase(),
-    ),
-  )
-  const candidates = [...new Set(sessions.map((s) => s.shop))].filter(
-    (shop) => !excluded.has(shop.toLowerCase()) && !optedOut.has(shop.toLowerCase()),
-  )
-  const planOk = await planOkMany(prisma, candidates, now)
-  const eligible = candidates.filter((shop) => planOk.get(shop))
+  const bucket = bucketOf(now)
+  let eligible
+  if (eligibleCache && eligibleCache.bucket === bucket) {
+    eligible = eligibleCache.value
+  } else {
+    const excluded = excludedShops()
+    const sessions = await prisma.session.findMany({
+      where: { isOnline: false },
+      select: { shop: true },
+      distinct: ['shop'],
+    })
+    const optedOut = new Set(
+      (await prisma.shopSetting.findMany({ where: { listedInAgentSearch: false }, select: { shop: true } })).map((s) =>
+        s.shop.toLowerCase(),
+      ),
+    )
+    const candidates = [...new Set(sessions.map((s) => s.shop))].filter(
+      (shop) => !excluded.has(shop.toLowerCase()) && !optedOut.has(shop.toLowerCase()),
+    )
+    const planOk = await planOkMany(prisma, candidates, now)
+    eligible = candidates.filter((shop) => planOk.get(shop))
+    eligibleCache = { bucket, value: eligible }
+  }
   if (!eligible.length) return { frames: [], excludedOtherCurrency: 0 }
 
   // 2. Products with a ready model, grouped by shop.
-  const mappings = await prisma.productMapping.findMany({
-    where: { shop: { in: eligible }, modelAsset: { status: 'ready' } },
-    select: { shop: true, productId: true },
-  })
-  const byShop = new Map()
-  for (const m of mappings) {
-    if (!byShop.has(m.shop)) byShop.set(m.shop, new Set())
-    byShop.get(m.shop).add(m.productId)
+  let byShop
+  if (readyCache && readyCache.bucket === bucket) {
+    byShop = readyCache.value
+  } else {
+    const mappings = await prisma.productMapping.findMany({
+      where: { shop: { in: eligible }, modelAsset: { status: 'ready' } },
+      select: { shop: true, productId: true },
+    })
+    byShop = new Map()
+    for (const m of mappings) {
+      if (!byShop.has(m.shop)) byShop.set(m.shop, new Set())
+      byShop.get(m.shop).add(m.productId)
+    }
+    readyCache = { bucket, value: byShop }
   }
   if (!byShop.size) return { frames: [], excludedOtherCurrency: 0 }
 
@@ -319,6 +341,39 @@ function handleFromPath(pathname) {
   }
 }
 
+// Custom domain: find any catalog row served from this host (www ignored,
+// exact host match so ana.com never matches banana.com).
+async function shopForCustomHost(prisma, host) {
+  const bare = host.toLowerCase().replace(/^www\./, '')
+  const candidates = await prisma.tryonCatalogItem.findMany({
+    where: {
+      OR: [
+        { onlineStoreUrl: { startsWith: `https://${bare}/` } },
+        { onlineStoreUrl: { startsWith: `https://www.${bare}/` } },
+      ],
+    },
+    select: { shop: true, onlineStoreUrl: true },
+    distinct: ['shop'],
+  })
+  const hit = candidates.find((c) => (hostOf(c.onlineStoreUrl) || '').replace(/^www\./, '') === bare)
+  return hit ? hit.shop : null
+}
+
+// `store` that is not a myshopify domain/subdomain: parse it as a host or URL.
+function hostFromStore(store) {
+  if (typeof store !== 'string') return null
+  const t = store.trim()
+  if (!t || /\s/.test(t)) return null
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (!url.hostname.includes('.')) return null
+    return { host: url.hostname.toLowerCase(), handle: handleFromPath(url.pathname) }
+  } catch {
+    return null
+  }
+}
+
 async function resolveTarget(prisma, { store, handle, productUrl }) {
   if (productUrl !== undefined && productUrl !== null) {
     let url
@@ -332,29 +387,29 @@ async function resolveTarget(prisma, { store, handle, productUrl }) {
     if (!h) throw new AgentInputError('productUrl must be a /products/<handle> link')
     const host = url.hostname.toLowerCase()
     if (SHOP_RE.test(host)) return { shop: host, handle: h }
-    // Custom domain: find any catalog row served from this host (www ignored).
-    const bare = host.replace(/^www\./, '')
-    const candidates = await prisma.tryonCatalogItem.findMany({
-      where: {
-        OR: [
-          { onlineStoreUrl: { startsWith: `https://${bare}/` } },
-          { onlineStoreUrl: { startsWith: `https://www.${bare}/` } },
-        ],
-      },
-      select: { shop: true, onlineStoreUrl: true },
-      distinct: ['shop'],
-    })
-    const hit = candidates.find((c) => (hostOf(c.onlineStoreUrl) || '').replace(/^www\./, '') === bare)
-    return hit ? { shop: hit.shop, handle: h } : { unknown: true }
+    const found = await shopForCustomHost(prisma, host)
+    return found ? { shop: found, handle: h } : { unknown: true }
   }
-  const shop = shopFromStore(store)
-  if (!shop) throw new AgentInputError('store must be a Shopify store subdomain or myshopify domain')
-  if (typeof handle !== 'string' || !handle.trim()) throw new AgentInputError('handle is required')
-  return { shop, handle: handle.trim().toLowerCase() }
+  let shop = shopFromStore(store)
+  let urlHandle = null
+  if (!shop) {
+    const parsed = hostFromStore(store)
+    if (!parsed) throw new AgentInputError("store must be a Shopify store subdomain, a myshopify domain, or the store's own domain or URL")
+    if (SHOP_RE.test(parsed.host)) shop = parsed.host
+    else {
+      shop = await shopForCustomHost(prisma, parsed.host)
+      if (!shop) return { unknown: true }
+    }
+    urlHandle = parsed.handle
+  }
+  const h = typeof handle === 'string' && handle.trim() ? handle.trim().toLowerCase() : urlHandle
+  if (!h) throw new AgentInputError('handle is required')
+  return { shop, handle: h }
 }
 
 /**
- * Does one product have a live try-on? Ignores the search opt-out and the
+ * Does one product have a live try-on? Honours the search opt-out
+ * (ShopSetting.listedInAgentSearch === false -> no_tryon) but ignores the
  * product's stock; never reveals plan details beyond `store_not_active`.
  */
 export async function getTryonLink(prisma, input = {}, now = new Date()) {
@@ -364,6 +419,13 @@ export async function getTryonLink(prisma, input = {}, now = new Date()) {
 
   if (!(await hasOfflineSession(prisma, shop)) || !(await shopPlanOk(prisma, shop, now))) {
     return { hasTryon: false, reason: 'store_not_active' }
+  }
+  // Runtime opt-out: a missing row means listed; a read error means unavailable.
+  try {
+    const setting = await prisma.shopSetting.findFirst({ where: { shop }, select: { listedInAgentSearch: true } })
+    if (setting && setting.listedInAgentSearch === false) return { hasTryon: false, reason: 'no_tryon' }
+  } catch {
+    return { hasTryon: false, reason: 'no_tryon' }
   }
 
   const row = await prisma.tryonCatalogItem.findFirst({ where: { shop, handle } })

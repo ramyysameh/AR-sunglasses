@@ -8,6 +8,7 @@ vi.mock('../app/billing.server.js', () => ({
 
 import { hasFreeAccess, isServable, getShopSubscription } from '../app/billing.server.js'
 import { shopperLinkUrl } from '../app/shopperLink.js'
+import { handleA2aRequest, cleanTextQuery } from '../app/a2aProtocol.server.js'
 import { findTryonFrames, getTryonLink, AgentInputError, clearAgentSearchCache } from '../app/agentSearch.server.js'
 
 const NOW = new Date('2026-12-23T12:00:00Z')
@@ -42,7 +43,10 @@ function fake({ catalog = [], sessions = [], settings = [], mappings = [] } = {}
       findMany: vi.fn(async ({ where }) => sessions.filter((s) => matches(s, where)).map((s) => ({ shop: s.shop }))),
       findFirst: vi.fn(async ({ where }) => sessions.find((s) => matches(s, where)) ?? null),
     },
-    shopSetting: { findMany: vi.fn(async ({ where }) => settings.filter((s) => matches(s, where))) },
+    shopSetting: {
+      findMany: vi.fn(async ({ where }) => settings.filter((s) => matches(s, where))),
+      findFirst: vi.fn(async ({ where }) => settings.find((s) => matches(s, where)) ?? null),
+    },
     tryonCatalogItem: {
       findMany: vi.fn(async ({ where, take }) => catalog.filter((r) => matches(r, where)).slice(0, take ?? 1e9)),
       findFirst: vi.fn(async ({ where }) => catalog.find((r) => matches(r, where)) ?? null),
@@ -357,10 +361,32 @@ describe('getTryonLink', () => {
     expect(out.tryOnUrl).toBe(expectedUrl)
   })
 
-  it('still answers for an opted-out store and an out-of-stock product', async () => {
+  it('answers for an out-of-stock product, but an opted-out store is no_tryon', async () => {
     const r = gripz({ available: false })
-    const db = fake({ catalog: [r], sessions: [sess(G)], settings: [{ shop: G, listedInAgentSearch: false }], mappings: [mapOf(r)] })
+    const db = fake({ catalog: [r], sessions: [sess(G)], mappings: [mapOf(r)] })
     expect((await getTryonLink(db, { store: 'xmcjg8-uh', handle: 'sappada-brown' }, NOW)).hasTryon).toBe(true)
+    const out = fake({ catalog: [r], sessions: [sess(G)], settings: [{ shop: G, listedInAgentSearch: false }], mappings: [mapOf(r)] })
+    expect(await getTryonLink(out, { store: 'xmcjg8-uh', handle: 'sappada-brown' }, NOW)).toEqual({ hasTryon: false, reason: 'no_tryon' })
+    const listed = fake({ catalog: [r], sessions: [sess(G)], settings: [{ shop: G, listedInAgentSearch: true }], mappings: [mapOf(r)] })
+    expect((await getTryonLink(listed, { store: 'xmcjg8-uh', handle: 'sappada-brown' }, NOW)).hasTryon).toBe(true)
+  })
+
+  it('a failing opt-out read means no_tryon, not a throw', async () => {
+    const r = gripz()
+    const db = fake({ catalog: [r], sessions: [sess(G)], mappings: [mapOf(r)] })
+    db.shopSetting.findFirst.mockRejectedValue(new Error('db down'))
+    expect(await getTryonLink(db, { store: 'xmcjg8-uh', handle: 'sappada-brown' }, NOW)).toEqual({ hasTryon: false, reason: 'no_tryon' })
+  })
+
+  it('accepts the store as a custom domain or URL', async () => {
+    const r = gripz()
+    const db = fake({ catalog: [r], sessions: [sess(G)], mappings: [mapOf(r)] })
+    expect((await getTryonLink(db, { store: 'gripz.co', handle: 'sappada-brown' }, NOW)).hasTryon).toBe(true)
+    expect((await getTryonLink(db, { store: 'https://www.gripz.co/products/sappada-brown?x=1' }, NOW)).hasTryon).toBe(true)
+    expect((await getTryonLink(db, { store: 'https://gripz.co/anything', handle: 'sappada-brown' }, NOW)).hasTryon).toBe(true)
+    expect(await getTryonLink(db, { store: 'ripz.co', handle: 'sappada-brown' }, NOW)).toEqual({ hasTryon: false, reason: 'unknown_store' })
+    await expect(getTryonLink(db, { store: 'gripz.co' }, NOW)).rejects.toThrow(/handle is required/)
+    await expect(getTryonLink(db, { store: 'not a store', handle: 'x' }, NOW)).rejects.toThrow(AgentInputError)
   })
 
   it('matches custom domains exactly (ana.com is not banana.com) and ignores www', async () => {
@@ -432,5 +458,66 @@ describe('getTryonLink', () => {
     [{ productUrl: 'https://gripz.co/collections/all' }],
   ])('rejects bad input %j', async (input) => {
     await expect(getTryonLink(fake(), input, NOW)).rejects.toBeInstanceOf(AgentInputError)
+  })
+})
+
+describe('public search cache', () => {
+  it('reuses eligible shops and ready pairs within a minute, then refreshes; clear resets', async () => {
+    const r = item(A, { title: 'Round' })
+    const db = fake({ catalog: [r], sessions: [sess(A)], mappings: [mapOf(r)] })
+    await findTryonFrames(db, { query: 'round' }, NOW)
+    await findTryonFrames(db, { query: 'round' }, new Date(NOW.getTime() + 30000))
+    expect(db.session.findMany).toHaveBeenCalledTimes(1)
+    expect(db.productMapping.findMany).toHaveBeenCalledTimes(1)
+    expect(db.tryonCatalogItem.findMany).toHaveBeenCalledTimes(2) // catalog rows are never cached
+    await findTryonFrames(db, { query: 'round' }, new Date(NOW.getTime() + 61000))
+    expect(db.session.findMany).toHaveBeenCalledTimes(2)
+    clearAgentSearchCache()
+    await findTryonFrames(db, { query: 'round' }, new Date(NOW.getTime() + 61000))
+    expect(db.session.findMany).toHaveBeenCalledTimes(3)
+    expect(db.productMapping.findMany).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('A2A text queries end to end', () => {
+  const send = (parts, db) =>
+    handleA2aRequest({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { role: 'ROLE_USER', messageId: 'm', parts } } }, { prisma: db, now: NOW })
+
+  it("the card's text example finds a Round Tortoise frame", async () => {
+    const r = item(A, { title: 'Round Tortoise', tags: ['sunglasses'] })
+    const other = item(A, { title: 'Square Black' })
+    const db = fake({ catalog: [r, other], sessions: [sess(A)], mappings: [r, other].map((x) => mapOf(x)) })
+    const { json } = await send([{ text: 'round tortoise sunglasses under 100 USD' }], db)
+    expect(json.result.message.parts[1].data.frames.map((f) => f.title)).toEqual(['Round Tortoise'])
+    expect(json.result.message.parts[0].text).toMatch(/^Found 1 frame/)
+  })
+
+  it('a text of only filler returns the most recent frames', async () => {
+    const r = item(A, { title: 'Round Tortoise' })
+    const db = fake({ catalog: [r], sessions: [sess(A)], mappings: [mapOf(r)] })
+    const { json } = await send([{ text: 'show me some cheap 100 USD please' }], db)
+    expect(json.result.message.parts[1].data.frames).toHaveLength(1)
+  })
+
+  it('a data-part query with the same words is NOT cleaned (strict)', async () => {
+    const r = item(A, { title: 'Round Tortoise', tags: ['sunglasses'] })
+    const db = fake({ catalog: [r], sessions: [sess(A)], mappings: [mapOf(r)] })
+    const { json } = await send([{ data: { skill: 'find_tryon_frames', query: 'round tortoise sunglasses under 100 USD' } }], db)
+    expect(json.result.message.parts[1].data.frames).toEqual([])
+  })
+
+  it('cleanTextQuery drops filler, numbers and currency codes only', () => {
+    expect(cleanTextQuery('I want a round tortoise pair of sunglasses under 80.5 usd')).toBe('round tortoise sunglasses')
+    expect(cleanTextQuery('Aviator, EUR 100')).toBe('Aviator')
+    expect(cleanTextQuery('under 100 USD')).toBe('')
+  })
+
+  it('data result flags frames in other currencies only when a currency was asked', async () => {
+    const eur = item(A, { currency: 'EUR', title: 'Round' })
+    const db = fake({ catalog: [eur], sessions: [sess(A)], mappings: [mapOf(eur)] })
+    const ask = (extra) => send([{ data: { skill: 'find_tryon_frames', query: 'round', ...extra } }], db)
+    expect((await ask({ maxPrice: 80, currency: 'USD' })).json.result.message.parts[1].data.alsoInOtherCurrencies).toBe(true)
+    expect((await ask({})).json.result.message.parts[1].data.alsoInOtherCurrencies).toBe(false)
+    expect((await ask({ maxPrice: 80, currency: 'EUR' })).json.result.message.parts[1].data.alsoInOtherCurrencies).toBe(false)
   })
 })

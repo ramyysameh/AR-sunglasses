@@ -51,7 +51,7 @@ describe('SendMessage', () => {
   it('treats a text part as a find query with no price parsing', async () => {
     const { json } = await handleA2aRequest(rpc('SendMessage', msg([{ text: 'aviator under 80' }])), deps)
     expect(json.result.message.parts[0].text).toMatch(/^Found/)
-    expect(search.findTryonFrames).toHaveBeenCalledWith(deps.prisma, { query: 'aviator under 80', maxPrice: undefined, currency: undefined, limit: undefined }, deps.now)
+    expect(search.findTryonFrames).toHaveBeenCalledWith(deps.prisma, { query: 'aviator', maxPrice: undefined, currency: undefined, limit: undefined }, deps.now)
   })
 
   it('message/send answers in the v0.3 dialect: the result IS the Message', async () => {
