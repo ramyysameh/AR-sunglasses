@@ -74,3 +74,12 @@ redirect_urls = [
   "https://ar-sunglasses-tryon.vercel.app/auth/callback",
   "https://ar-sunglasses-tryon.vercel.app/oauth/shopify-callback",
 ]
+
+# SPIKE (temporary route app/routes/proxy.try-on.$.jsx): public shopper try-on page at
+# https://<store>/apps/try-on/<handle>. Shopify forwards storefront requests under
+# /apps/try-on to <application_url>/proxy/try-on with a signed query string.
+# Needs `shopify app deploy --allow-updates` to take effect.
+[app_proxy]
+url = "/proxy/try-on"
+prefix = "apps"
+subpath = "try-on"
