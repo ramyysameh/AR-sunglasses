@@ -168,9 +168,17 @@ describe('merchant MCP tools', () => {
     for (const name of ['get_store_status', 'list_tryon_products', 'list_models', 'find_products', 'get_preview_link']) {
       expect(byName[name].annotations.readOnlyHint).toBe(true)
     }
-    expect(byName.remove_tryon_from_product.annotations.destructiveHint).toBe(true)
-    expect(byName.discard_ai_model.annotations.destructiveHint).toBe(true)
-    expect(byName.map_model_to_product.annotations.readOnlyHint).toBe(false)
+    // Anthropic's directory rule: a title on every tool, and destructiveHint
+    // on every tool that overwrites or deletes data.
+    for (const tool of tools) {
+      expect(tool.title, tool.name).toBeTruthy()
+      expect(tool.annotations.title, tool.name).toBe(tool.title)
+    }
+    for (const name of ['map_model_to_product', 'remove_tryon_from_product', 'set_model_size', 'save_ai_model', 'discard_ai_model']) {
+      expect(byName[name].annotations.readOnlyHint, name).toBe(false)
+      expect(byName[name].annotations.destructiveHint, name).toBe(true)
+    }
+    expect(byName.start_ai_model.annotations.destructiveHint).toBe(false)
   })
 
   it('get_store_status reports plan, usage and AI allowance', async () => {

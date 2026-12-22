@@ -5,6 +5,7 @@ import {
   normalizeShop,
   mcpEnabledFor,
   isAcceptableRedirectUri,
+  clientAllowsRedirect,
   registerClient,
   parseAuthorizeRequest,
   signTicket,
@@ -327,4 +328,29 @@ describe('redirectWith', () => {
 
 it('sha256 is hex', () => {
   expect(sha256('a')).toMatch(/^[0-9a-f]{64}$/)
+})
+
+describe('clientAllowsRedirect', () => {
+  const client = { redirectUris: ['https://claude.ai/api/mcp/auth_callback', 'http://localhost:33418/callback', 'http://127.0.0.1/callback'] }
+
+  it('matches https redirects exactly', () => {
+    expect(clientAllowsRedirect(client, 'https://claude.ai/api/mcp/auth_callback')).toBe(true)
+    expect(clientAllowsRedirect(client, 'https://claude.ai/api/mcp/auth_callback/')).toBe(false)
+    expect(clientAllowsRedirect(client, 'https://claude.ai:8443/api/mcp/auth_callback')).toBe(false)
+    expect(clientAllowsRedirect(client, 'https://evil.example/api/mcp/auth_callback')).toBe(false)
+  })
+
+  it('ignores the port on loopback redirects (RFC 8252), as Claude Code needs', () => {
+    expect(clientAllowsRedirect(client, 'http://localhost:51234/callback')).toBe(true)
+    expect(clientAllowsRedirect(client, 'http://localhost/callback')).toBe(true)
+    expect(clientAllowsRedirect(client, 'http://127.0.0.1:9999/callback')).toBe(true)
+  })
+
+  it('still checks the loopback host, path and scheme', () => {
+    expect(clientAllowsRedirect(client, 'http://localhost:51234/other')).toBe(false)
+    expect(clientAllowsRedirect(client, 'http://[::1]:51234/callback')).toBe(false)
+    expect(clientAllowsRedirect(client, 'https://localhost:51234/callback')).toBe(false)
+    expect(clientAllowsRedirect(client, 'http://user:pw@localhost:1/callback')).toBe(false)
+    expect(clientAllowsRedirect({ redirectUris: null }, 'http://localhost/callback')).toBe(false)
+  })
 })

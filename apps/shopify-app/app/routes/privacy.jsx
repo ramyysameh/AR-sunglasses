@@ -5,7 +5,7 @@
  */
 export const meta = () => [{ title: "Privacy Policy — AR Try-on" }];
 
-const UPDATED = "22 July 2026";
+const UPDATED = "22 December 2026";
 const CONTACT = "zendolabs@gmail.com";
 
 export default function Privacy() {
@@ -41,6 +41,28 @@ export default function Privacy() {
       <p>
         We store no data about shoppers. We do not track visitors, log try-on
         sessions, or build profiles.
+      </p>
+
+      <h2>AI assistants (MCP)</h2>
+      <p>
+        A merchant can connect an AI assistant, such as Claude or ChatGPT, to
+        manage the app through its MCP server. Connecting is optional. When a
+        merchant connects one, we store:
+      </p>
+      <ul>
+        <li>The name the assistant registered with and the addresses it asked to be sent back to after sign-in.</li>
+        <li>The store it was connected to and the Shopify staff account ID of the person who signed in. Shopify shows us that person&rsquo;s name during sign-in; we display it on the consent page and do not store it.</li>
+        <li>When it was connected and last used, and one-way fingerprints (hashes) of its access tokens. We never store the tokens themselves.</li>
+      </ul>
+      <p>
+        What the assistant asks for, and what the app sends back (for example the
+        store&rsquo;s try-on products, models and plan usage), goes to the
+        assistant&rsquo;s provider, which handles it under its own privacy
+        policy. The assistant gets no access to orders, customers or billing.
+        Access tokens expire after an hour and are renewed for up to 30 days. A
+        merchant can disconnect an assistant at any time from the app&rsquo;s
+        Help page; uninstalling the app disconnects every assistant, and the
+        data-erasure request described below deletes these records.
       </p>
 
       <h2>Retention and deletion</h2>

@@ -139,7 +139,26 @@ export async function getClient(db, clientId) {
 }
 
 export function clientAllowsRedirect(client, redirectUri) {
-  return Array.isArray(client?.redirectUris) && client.redirectUris.includes(redirectUri)
+  if (!Array.isArray(client?.redirectUris)) return false
+  if (client.redirectUris.includes(redirectUri)) return true
+  // Native apps (Claude Code, MCP Inspector) listen on a random local port, so
+  // for loopback http redirects the port is ignored (RFC 8252 section 7.3).
+  // Everything else must match exactly.
+  const asked = loopbackWithoutPort(redirectUri)
+  return asked !== null && client.redirectUris.some((uri) => loopbackWithoutPort(uri) === asked)
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+function loopbackWithoutPort(uri) {
+  let url
+  try {
+    url = new URL(uri)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname) || url.username || url.password) return null
+  return `http://${url.hostname}${url.pathname}${url.search}`
 }
 
 // ---------------------------------------------------------------------------
