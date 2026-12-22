@@ -1,11 +1,14 @@
 import prisma from '../db.server'
+import { unauthenticated } from '../shopify.server'
 import { shopifyAppConfig, signTicket, validShopifyHmac, verifyTicket } from '../mcpAuth.server'
 import { errorPage, escapeHtml, htmlPage } from '../mcpHttp.server'
+import { mcpPlanActive, NO_PLAN_MESSAGE, pricingUrlFor } from '../mcpPlan.server'
 
 // Step 2: Shopify sends the merchant back here after they sign in. The code
 // exchange proves they are a staff member of that store; the app's offline
 // session proves the store has AR Try-on installed. The per-user Shopify token
-// itself is not kept.
+// itself is not kept. AI assistants come with an active plan, checked once the
+// person is confirmed as staff of the store, so only they see its plan status.
 export const loader = async ({ request }) => {
   const params = new URL(request.url).searchParams
   if (!validShopifyHmac(params)) return errorPage("Shopify's sign-in response couldn't be verified.")
@@ -28,6 +31,14 @@ export const loader = async ({ request }) => {
     return errorPage("Shopify didn't confirm your sign-in. Try again.", 502)
   }
 
+  let admin
+  try {
+    ({ admin } = await unauthenticated.admin(shop))
+  } catch (error) {
+    console.error('mcp: no admin client for', shop, error)
+  }
+  if (!(await mcpPlanActive({ db: prisma, shop, admin }))) return noPlanPage(shop)
+
   const consent = signTicket('consent', { ...pending, userId: String(user.id), userName: user.name })
   return htmlPage('Allow access', `
     <h1>Allow ${escapeHtml(pending.clientName)} to use AR Try-on?</h1>
@@ -38,7 +49,7 @@ export const loader = async ({ request }) => {
       <li>Add, change or remove try-on on products</li>
       <li>Create AI 3D models from product photos. These count toward your plan's AI models.</li>
     </ul>
-    <p class="muted">It can't change your plan or billing. You can disconnect it any time from AR Try-on's Additional page.</p>
+    <p class="muted">It can't change your plan or billing. You can disconnect it any time from AR Try-on's Help page.</p>
     <p class="muted">After you allow, you'll go back to <strong>${escapeHtml(redirectHost(pending.redirectUri))}</strong>. Only allow if that is the assistant you're connecting.</p>
     <form method="post" action="/oauth/consent">
       <input type="hidden" name="ticket" value="${escapeHtml(consent)}">
@@ -47,6 +58,14 @@ export const loader = async ({ request }) => {
         <button class="primary" type="submit" name="decision" value="allow">Allow</button>
       </div>
     </form>`)
+}
+
+function noPlanPage(shop) {
+  return htmlPage('Choose a plan', `
+    <h1>Choose a plan to connect your assistant</h1>
+    <p class="error">${escapeHtml(NO_PLAN_MESSAGE)}</p>
+    <p><a href="${escapeHtml(pricingUrlFor(shop))}" target="_blank" rel="noopener">See AR Try-on plans</a></p>
+    <p class="muted">After you choose a plan, start the connection again from your assistant.</p>`, 402)
 }
 
 // Where the code goes, shown so a merchant can spot a look-alike client: the

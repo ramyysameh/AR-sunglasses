@@ -5,6 +5,7 @@ import { appOrigin, mcpResourceUrl, verifyAccessToken, MCP_SCOPE } from '../mcpA
 import { buildMcpServer } from '../mcpTools.server'
 import { engineUrlFor, json, preflight, unauthorized, withCors } from '../mcpHttp.server'
 import { allowRequest } from '../mcpRateLimit.server'
+import { mcpPlanActive } from '../mcpPlan.server'
 
 // The merchant MCP endpoint (spec 2026-12-22-merchant-mcp-server-design.md).
 // Streamable HTTP, stateless: every POST builds a fresh server for the shop the
@@ -42,7 +43,10 @@ export const action = async ({ request }) => {
     return unauthorized(request, 'AR Try-on is no longer installed on this store.')
   }
 
-  const server = buildMcpServer({ shop: grant.shop, admin, engineUrl: engineUrlFor(request) })
+  // Checked on every request, so a lapsed plan takes effect at once and a new
+  // plan works again without signing in again.
+  const planActive = await mcpPlanActive({ db: prisma, shop: grant.shop, admin })
+  const server = buildMcpServer({ shop: grant.shop, admin, engineUrl: engineUrlFor(request), planActive })
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

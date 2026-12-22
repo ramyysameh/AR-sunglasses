@@ -115,8 +115,8 @@ function fakeAdmin() {
 
 const { buildMcpServer, toProductGid } = await import('../app/mcpTools.server.js')
 
-async function connect() {
-  const server = buildMcpServer({ shop: SHOP, admin: fakeAdmin(), engineUrl: 'https://app.example.com/tryon/index.html' })
+async function connect({ planActive = true } = {}) {
+  const server = buildMcpServer({ shop: SHOP, admin: fakeAdmin(), engineUrl: 'https://app.example.com/tryon/index.html', planActive })
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
   await server.connect(serverSide)
   const client = new Client({ name: 'test', version: '1.0.0' })
@@ -264,6 +264,33 @@ describe('merchant MCP tools', () => {
     expect(refused.isError).toBe(true)
     expect(parse(refused)).toMatchObject({ code: 'DAILY_LIMIT', error: expect.stringContaining('today') })
     expect(state.generateCalls).toHaveLength(1)
+  })
+
+  it('without an active plan, every tool but store status points to the plans', async () => {
+    const client = await connect({ planActive: false })
+    const status = parse(await client.callTool({ name: 'get_store_status', arguments: {} }))
+    expect(status.assistantAccess).toMatch(/comes with an AR Try-on plan/)
+    for (const [name, args] of [
+      ['list_tryon_products', {}],
+      ['find_products', {}],
+      ['map_model_to_product', { productId: '2', modelId: 'asset-1' }],
+      ['start_ai_model', { productId: '1' }],
+    ]) {
+      const res = await client.callTool({ name, arguments: args })
+      expect(res.isError, name).toBe(true)
+      expect(parse(res), name).toMatchObject({ code: 'NO_PLAN', pricingUrl: expect.stringContaining('pricing_plans') })
+    }
+    expect(state.productActionCalls).toHaveLength(0)
+    expect(state.generateCalls).toHaveLength(0)
+  })
+
+  it('treats a missing plan flag as no plan (fails closed)', async () => {
+    const server = buildMcpServer({ shop: SHOP, admin: fakeAdmin(), engineUrl: 'https://x' })
+    const [c, sv] = InMemoryTransport.createLinkedPair()
+    await server.connect(sv)
+    const client = new Client({ name: 't', version: '1' })
+    await client.connect(c)
+    expect((await client.callTool({ name: 'list_models', arguments: {} })).isError).toBe(true)
   })
 
   it('an unexpected failure becomes a plain tool error', async () => {

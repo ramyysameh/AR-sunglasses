@@ -4,11 +4,13 @@ import { embedActivationUrl, themeEditorUrl } from '../adminLinks.server.js'
 import { authenticate } from '../shopify.server.js'
 import prisma from '../db.server.js'
 import { listGrants, mcpEnabledFor, revokeGrant } from '../mcpAuth.server.js'
+import { mcpPlanActive, NO_PLAN_MESSAGE, pricingUrlFor } from '../mcpPlan.server.js'
 import TopLevelAdminAction from '../components/TopLevelAdminAction.jsx'
 
 export const loader = async ({ request }) => {
-  const { session } = await authenticate.admin(request)
+  const { admin, session } = await authenticate.admin(request)
   const assistantsEnabled = mcpEnabledFor(session.shop)
+  const planActive = assistantsEnabled && await mcpPlanActive({ db: prisma, shop: session.shop, admin })
   let assistants = []
   if (assistantsEnabled) {
     try {
@@ -27,6 +29,9 @@ export const loader = async ({ request }) => {
     embedUrl: embedActivationUrl(session.shop),
     assistantsEnabled,
     assistants,
+    planActive,
+    noPlanMessage: NO_PLAN_MESSAGE,
+    pricingUrl: pricingUrlFor(session.shop),
     mcpUrl: `${new URL(request.url).origin}/mcp`,
   }
 }
@@ -42,11 +47,18 @@ export const action = async ({ request }) => {
 
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Never')
 
-function ConnectedAssistants({ assistants, mcpUrl }) {
+function ConnectedAssistants({ assistants, mcpUrl, planActive, noPlanMessage, pricingUrl }) {
   const fetcher = useFetcher()
   const busyId = fetcher.state !== 'idle' ? fetcher.formData?.get('grantId') : null
   return (
     <s-section heading="AI assistants">
+      {!planActive && (
+        <s-banner tone="warning">
+          {noPlanMessage}{' '}
+          {/* Plain top-level link: the pricing page can't open inside the app (see app.jsx). */}
+          <a href={pricingUrl} target="_top">Choose a plan</a>
+        </s-banner>
+      )}
       <s-paragraph>
         Connect Claude, ChatGPT or another assistant that supports MCP to manage try-on by chat.
         Add this server address in the assistant&apos;s connector settings, then sign in with Shopify:
@@ -79,7 +91,7 @@ function ConnectedAssistants({ assistants, mcpUrl }) {
 }
 
 export default function HelpPage() {
-  const { themeEditorUrl, embedUrl, assistantsEnabled, assistants, mcpUrl } = useLoaderData()
+  const { themeEditorUrl, embedUrl, assistantsEnabled, assistants, mcpUrl, planActive, noPlanMessage, pricingUrl } = useLoaderData()
 
   return (
     <s-page heading="Help">
@@ -148,7 +160,7 @@ export default function HelpPage() {
         </s-paragraph>
       </s-section>
 
-      {assistantsEnabled && <ConnectedAssistants assistants={assistants} mcpUrl={mcpUrl} />}
+      {assistantsEnabled && <ConnectedAssistants assistants={assistants} mcpUrl={mcpUrl} planActive={planActive} noPlanMessage={noPlanMessage} pricingUrl={pricingUrl} />}
 
       <s-section slot="aside" heading="Still need help?">
         <s-paragraph>
