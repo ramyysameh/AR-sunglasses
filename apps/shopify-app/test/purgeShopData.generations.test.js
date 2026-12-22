@@ -36,8 +36,8 @@ describe('purgeShopData and AI generations', () => {
     ]
     const offRows = [{ shop: SHOP, productId: 'gid://shopify/Product/1' }, { shop: 'other.myshopify.com', productId: 'gid://shopify/Product/2' }]
     const visitRows = [
-      { shop: SHOP, day: '2026-12-23', source: 'qr' },
-      { shop: 'other.myshopify.com', day: '2026-12-23', source: 'qr' },
+      { shop: SHOP, day: '2026-12-23', source: 'chatgpt' },
+      { shop: 'other.myshopify.com', day: '2026-12-23', source: 'chatgpt' },
     ]
     const prisma = {
       modelAsset: table([{ shop: SHOP, storageRef: 'a.glb' }]),

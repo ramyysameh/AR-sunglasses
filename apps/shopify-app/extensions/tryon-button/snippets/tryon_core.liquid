@@ -147,7 +147,7 @@
     script opens the dialog named in data-ar-tryon-dialog on a plain click or
     Space, and modified clicks follow the href to the shopper try-on page.
   {% endcomment %}
-  <a class="ar-tryon__open" href="{{ tryon_page_url }}?utm_source=store{% if gscale != 1 %}&size={{ gscale }}{% endif %}" data-ar-tryon-dialog="{{ dialog_id }}">
+  <a class="ar-tryon__open" rel="nofollow" aria-haspopup="dialog" href="{{ tryon_page_url }}?utm_source=store{% if gscale != 1 %}&size={{ gscale }}{% endif %}" data-ar-tryon-dialog="{{ dialog_id }}">
     {% unless settings.show_icon == false %}
     <svg class="ar-tryon__open-icon" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M14.5 4 16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l1.5-3h5Z"></path>
@@ -697,7 +697,7 @@
 {% endcomment %}
 {% if tryon_enabled and placement == 'embed' %}
 {% unless request.design_mode %}
-{% assign tryon_ld_id = shop.url | append: product.url | append: '#product' %}
+{% assign tryon_ld_id = request.origin | append: product.url | append: '#product' %}
 {% capture tryon_ld_target %}{{ tryon_page_url }}{% if gscale != 1 %}?size={{ gscale }}{% endif %}{% endcapture %}
 <script type="application/ld+json">
 {

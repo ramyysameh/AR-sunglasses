@@ -16,11 +16,13 @@ export default function Privacy() {
 
       <h2>Camera and face data</h2>
       <p>
-        AR Try-on renders eyewear on your face using your device camera. All face
-        tracking runs entirely in your browser, on your device. The camera feed is
+        AR Try-on renders eyewear on your face using your device camera. In the
+        live try-on, all face tracking runs entirely in your browser, on your
+        device. The camera feed is
         never transmitted to our servers, never recorded, and never stored. No
         image, video frame, or biometric template of your face leaves your device
-        at any point.
+        at any point. (The optional &ldquo;Try on with a photo&rdquo; feature,
+        described below, works differently: you choose to upload a photo.)
       </p>
       <p>
         When you close the try-on view, the camera stops and nothing about your
@@ -28,7 +30,7 @@ export default function Privacy() {
       </p>
 
       <h2>What we store</h2>
-      <p>We store only the following:</p>
+      <p>We store:</p>
       <ul>
         <li>The store&rsquo;s myshopify domain.</li>
         <li>
@@ -47,9 +49,10 @@ export default function Privacy() {
         </li>
       </ul>
       <p>
-        We store no data about shoppers beyond these anonymous daily counts. We
-        do not track individual visitors, log try-on sessions, or build
-        profiles.
+        Apart from these anonymous daily counts, and the photo try-on data
+        described below for stores that use that feature, we store no data
+        about shoppers. We do not track individual visitors, log try-on
+        sessions, or build profiles.
       </p>
 
       <h2>Shopper try-on links</h2>
@@ -58,6 +61,19 @@ export default function Privacy() {
         ar-sunglasses-tryon.vercel.app that anyone with the link can open. The
         camera and face rules above apply there too: face tracking stays on the
         shopper&rsquo;s device.
+      </p>
+
+      <h2>Try on with a photo</h2>
+      <p>
+        Some stores enable &ldquo;Try on with a photo&rdquo;, where a shopper
+        uploads a photo of themselves to see a product on their face. The
+        uploaded photo and the store&rsquo;s product photo are sent to OpenAI,
+        which creates the edited picture; OpenAI handles them under its own
+        privacy policy. We do not store the uploaded photo or the result: they
+        exist only in memory while the request is processed. To enforce daily
+        limits we keep, for up to two days, a salted one-way hash of the
+        shopper&rsquo;s IP address (not the address itself), the store, and a
+        timestamp. This feature is off unless the store has it enabled.
       </p>
 
       <h2>AI assistants (MCP)</h2>
@@ -98,10 +114,10 @@ export default function Privacy() {
         If a merchant uses &ldquo;Create with AI&rdquo;, the frame photos they
         upload or pick from a product are sent to OpenAI, which builds the 3D
         model; those photos are
-        deleted from our storage after 30 days. No camera data and no data
-        about individual shoppers is sent to any of these providers. The only
-        shopper-related data we hold is the anonymous daily visit counts
-        described above.
+        deleted from our storage after 30 days. The live try-on camera feed
+        is never sent to any provider. Apart from the anonymous daily visit
+        counts, and the photo try-on data described above for stores that
+        use it, we hold no data about shoppers.
       </p>
 
       <h2>Your rights</h2>
@@ -110,8 +126,10 @@ export default function Privacy() {
         deletion of, or a portable copy of your personal data. Contact us at{" "}
         <a href={`mailto:${CONTACT}`}>{CONTACT}</a> and we will respond within 30
         days. Shoppers who submit a request through Shopify should note that we
-        hold no personal data about shoppers to return or erase; the only
-        shopper-related records are the anonymous daily visit counts.
+        hold no personal data about shoppers to return or erase, apart from the
+        anonymous daily visit counts and, for stores that use photo try-on, the
+        short-lived hashed address records described above, which cannot be
+        linked back to a person.
       </p>
 
       <h2>Contact</h2>

@@ -74,7 +74,7 @@ describe('try-on page', () => {
   it('renders heading, iframe, variants, buy, view and credit', () => {
     const html = render(TRYON)
     expect(html).toContain('Try on Classic Aviator from Gripz')
-    const src = `/tryon/index.html?shop=gripz-co.myshopify.com&amp;productId=${encodeURIComponent(TRYON.productGid)}&amp;gscale=1.6`
+    const src = `/tryon/index.html?shop=gripz-co.myshopify.com&amp;productId=${encodeURIComponent(TRYON.productGid)}&amp;gscale=1.6&amp;src=page`
     expect(html).toContain(`src="${src}"`)
     expect(html).toContain('allow="camera; fullscreen"')
     expect(html.match(/<option/g)).toHaveLength(2)

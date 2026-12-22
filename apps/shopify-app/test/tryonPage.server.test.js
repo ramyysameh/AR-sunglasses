@@ -111,6 +111,14 @@ describe('loadTryonPage unavailable', () => {
     expect(recordTryonPageVisit).not.toHaveBeenCalled()
   })
 
+  it('is unavailable (not a 500) when the install lookup throws', async () => {
+    const deps = makeDeps()
+    deps.db.session.findFirst.mockRejectedValue(new Error('db down'))
+    const r = await call(deps)
+    expect(r).toEqual({ status: 200, kind: 'unavailable', linkUrl: 'https://gripz-co.myshopify.com/products/classic-aviator' })
+    expect(recordTryonPageVisit).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['missing product', null],
     ['draft product', { ...PRODUCT, status: 'DRAFT' }],

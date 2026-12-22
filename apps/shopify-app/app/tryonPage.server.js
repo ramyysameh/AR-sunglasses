@@ -91,11 +91,18 @@ export async function loadTryonPage({ db, store, handle, searchParams, referer, 
   if (typeof store !== 'string' || !STORE_SUBDOMAIN_RE.test(store) || !isValidHandle(handle)) return { status: 404 }
   const shop = `${store}.myshopify.com`
 
-  const installed = await db.session.findFirst({ where: { shop, isOnline: false }, select: { id: true } })
-  if (!installed) return { status: 404 }
-
   const shopHome = `https://${shop}/`
   const productPage = `https://${shop}/products/${handle}`
+
+  let installed
+  try {
+    installed = await db.session.findFirst({ where: { shop, isOnline: false }, select: { id: true } })
+  } catch (error) {
+    // DB outage: send the shopper to the product page rather than a 500.
+    console.error('try page: install lookup failed', error)
+    return { status: 200, kind: 'unavailable', linkUrl: productPage }
+  }
+  if (!installed) return { status: 404 }
 
   // A lookup failure means no camera, never a free pass.
   let servable = false

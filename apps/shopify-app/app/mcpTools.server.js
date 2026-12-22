@@ -113,7 +113,7 @@ export function buildMcpServer({ shop, admin, engineUrl, planActive }) {
 
   server.registerTool('get_store_status', {
     title: 'Store status',
-    description: "The store's AR Try-on plan, how many try-on products and AI models it has used and has left, whether try-on is live for shoppers, and links to choose a plan.",
+    description: "The store's AR Try-on plan, how many try-on products and AI models it has used and has left, whether try-on is live for shoppers, how many times shoppers opened the store's try-on pages in the last 30 days (by source), and links to choose a plan.",
     inputSchema: {},
     annotations: { title: 'Store status', readOnlyHint: true, openWorldHint: false },
   }, guarded('get_store_status', async () => {

@@ -94,7 +94,7 @@ export default function TryPage() {
     )
   }
 
-  const src = `/tryon/index.html?shop=${encodeURIComponent(data.shop)}&productId=${encodeURIComponent(data.productGid)}&gscale=${encodeURIComponent(String(data.size))}`
+  const src = `/tryon/index.html?shop=${encodeURIComponent(data.shop)}&productId=${encodeURIComponent(data.productGid)}&gscale=${encodeURIComponent(String(data.size))}&src=page`
   const buyId = variants.some((v) => v.numericId === variantId) ? variantId : variants[0]?.numericId
 
   return (

@@ -115,8 +115,8 @@ describe('purgeShopData', () => {
     const day = new Date('2026-12-23T00:00:00.000Z')
     await prisma.tryonPageVisit.createMany({
       data: [
-        { shop: shopA, day, source: 'qr', count: 3 },
-        { shop: shopB, day, source: 'qr', count: 5 },
+        { shop: shopA, day, source: 'chatgpt', count: 3 },
+        { shop: shopB, day, source: 'chatgpt', count: 5 },
       ],
     })
     try {

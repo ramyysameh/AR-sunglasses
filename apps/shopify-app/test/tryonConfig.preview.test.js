@@ -55,6 +55,12 @@ describe('api.tryon-config preview token', () => {
     expect(res.headers.get('Cache-Control')).toBeNull()
     expect(seen).toHaveBeenCalledTimes(1)
   })
+  it('paid shop + src=page (public shopper page) is served but never recorded as a theme sighting', async () => {
+    sub = { shop, planName: 'Starter', status: 'ACTIVE' }
+    const res = await loader(req({ src: 'page' }))
+    expect(res.status).toBe(200)
+    expect(seen).not.toHaveBeenCalled()
+  })
   it('paid shop ignores pt and keeps normal behaviour', async () => {
     sub = { shop, planName: 'Starter', status: 'ACTIVE' }
     const res = await loader(req({ pt: signPreviewToken({ shop, productId }) }))

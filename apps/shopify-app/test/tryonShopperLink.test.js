@@ -39,6 +39,12 @@ describe('live try-on link markup', () => {
     expect(liquid).not.toMatch(/<button class="ar-tryon__open"/)
   })
 
+  it('is nofollow and announces the dialog', () => {
+    const tag = linkTag()
+    expect(tag).toContain('rel="nofollow"')
+    expect(tag).toContain('aria-haspopup="dialog"')
+  })
+
   it('links to <app_origin>/try/<store subdomain>/<handle>', () => {
     expect(capturedPageUrl()).toMatch(PAGE_URL_RE)
     // Capture keeps every character: no stray whitespace outside the tags.
@@ -115,7 +121,7 @@ describe('JSON-LD for shopping agents', () => {
   it('uses the exact copy, with every interpolated string through | json', () => {
     expect(ld).toContain('"@context": "https://schema.org"')
     expect(ld).toContain('"@id": {{ tryon_ld_id | json }}')
-    expect(liquid).toMatch(/\{% assign tryon_ld_id = shop\.url \| append: product\.url \| append: '#product' %\}/)
+    expect(liquid).toMatch(/\{% assign tryon_ld_id = request\.origin \| append: product\.url \| append: '#product' %\}/)
     expect(ld).toContain('"name": "Virtual try-on with your camera"')
     expect(ld).toContain('"description": "See this frame on your own face, live, in the browser. No app needed."')
     expect(ld).toContain('"target": {{ tryon_ld_target | json }}')

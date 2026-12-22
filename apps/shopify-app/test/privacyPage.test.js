@@ -17,7 +17,12 @@ describe("privacy page", () => {
   });
 
   it("limits shopper data to those anonymous counts", () => {
-    expect(text).toContain("beyond these anonymous daily counts");
+    expect(text).toContain(
+      "Apart from these anonymous daily counts, and the photo try-on data described below for stores that use that feature, we store no data about shoppers.",
+    );
+    expect(text).not.toContain("beyond these anonymous daily counts");
+    expect(text).toContain("<p>We store:</p>");
+    expect(text).not.toContain("We store only the following");
     expect(text).not.toContain("We store no data about shoppers. ");
   });
 
@@ -33,8 +38,19 @@ describe("privacy page", () => {
 
   it("has the new service providers sentence", () => {
     expect(text).toContain(
-      "No camera data and no data about individual shoppers is sent to any of these providers. The only shopper-related data we hold is the anonymous daily visit counts described above.",
+      "The live try-on camera feed is never sent to any provider. Apart from the anonymous daily visit counts, and the photo try-on data described above for stores that use it, we hold no data about shoppers.",
     );
+    expect(text).not.toContain("No camera data and no data about individual shoppers is sent");
+    expect(text).not.toContain("The only shopper-related data we hold");
+    expect(text).not.toContain("the only shopper-related records");
+  });
+
+  it("describes photo try-on accurately", () => {
+    expect(text).toContain("Try on with a photo");
+    expect(text).toContain("are sent to OpenAI");
+    expect(text).toContain("We do not store the uploaded photo or the result");
+    expect(text).toContain("a salted one-way hash of the shopper's IP address");
+    expect(text).toContain("for up to two days");
   });
 
   it("carries the release date", () => {

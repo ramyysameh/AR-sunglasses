@@ -521,9 +521,10 @@ describe('unpaid (Preview) shops are not called Live', () => {
 
 describe('shopper link and visits (merchant view)', () => {
   const LINK = 'https://ar-sunglasses-tryon.vercel.app/try/demo/round-black'
-  const render = (mappings) => renderToStaticMarkup(React.createElement(ProductOperationsList, {
+  const render = (mappings, extra = {}) => renderToStaticMarkup(React.createElement(ProductOperationsList, {
     mappings,
     pricingUrl: '/plans',
+    ...extra,
     onPreview: vi.fn(),
     onChangeModel: vi.fn(),
     onRemove: vi.fn(),
@@ -534,6 +535,13 @@ describe('shopper link and visits (merchant view)', () => {
     expect(html).toContain('Shopper link')
     expect(html).toContain(LINK)
     expect(html).toMatch(/<button[^>]*type="button"[^>]*>Copy<\/button>/)
+  })
+
+  it('notes "Works once a plan is chosen" only for an unpaid (Preview) shop', () => {
+    const row = [{ ...rows[0], shopperLink: LINK }]
+    expect(render(row, { paid: false })).toContain('Works once a plan is chosen')
+    expect(render(row, { paid: true })).not.toContain('Works once a plan is chosen')
+    expect(render(row)).not.toContain('Works once a plan is chosen')
   })
 
   it('shows neither the label nor Copy when the product has no link', () => {

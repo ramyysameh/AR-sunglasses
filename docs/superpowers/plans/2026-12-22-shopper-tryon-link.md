@@ -39,7 +39,7 @@ All paths below are relative to `apps/shopify-app/` unless they start with `docs
   - `<store>` must match `^[a-z0-9][a-z0-9-]*$`, and the handle must pass `isValidHandle`. Anything else → 404.
   - An uninstalled shop (no offline session row) → 404, with no Admin API call.
   - All text renders through React (escaped). Never `dangerouslySetInnerHTML`, except the JSON-LD script, which must be `JSON.stringify` output with `<` escaped as `\u003c`.
-- **Database:** the migration is applied to the shared Neon DB by the owner or through the Neon tool after review. Don't run the migrate command from the shell; a local hook blocks it.
+- **Database:** the migration is applied by the Vercel build itself (the build command deploys pending migrations), never by hand; a manual apply would break the next build. Preview builds also run it against the shared Neon DB, so opening the PR applies this additive table. Don't run any migration command from the shell; a local hook blocks it.
 - **Deploy:** Vercel deploys on merge to `main`. `shopify app deploy --allow-updates` ships the theme extension (Task 5). It must NOT contain `[app_proxy]`.
 
 ## Review Focus
@@ -270,7 +270,7 @@ All paths below are relative to `apps/shopify-app/` unless they start with `docs
 ### Task 7: Release
 
 - [ ] **Step 1:** Open the PR. After the owner says merge, wait for the Vercel production deploy (READY).
-- [ ] **Step 2:** The owner (or the Neon tool, after the owner's OK) applies `20261223000000_tryon_page_visits` to the shared Neon DB. Verify the table exists.
+- [ ] **Step 2:** After the production deploy is READY, verify read-only that the `TryonPageVisit` table exists; never apply the migration by hand (the Vercel build runs it). Note: preview builds also run it against the shared Neon DB, so opening the PR applies this additive table.
 - [ ] **Step 3:** Run `shopify app deploy --allow-updates`, after the owner's go-ahead. This ships the theme extension. Confirm `shopify.app.toml` has no `[app_proxy]`.
 - [ ] **Step 4: Dev store checks.**
   - `https://ar-sunglasses-tryon.vercel.app/try/ar-tryon-dev-xbqbnjhd/round-black` renders the page.

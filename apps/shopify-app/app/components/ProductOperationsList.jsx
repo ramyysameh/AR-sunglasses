@@ -213,7 +213,7 @@ export default function ProductOperationsList({
                         {variantScopeLabel(mapping.variantIds, mapping.product?.totalVariants)}
                       </s-text>
                     )}
-                    {mapping.shopperLink && <ShopperLinkCopy link={mapping.shopperLink} />}
+                    {mapping.shopperLink && <ShopperLinkCopy link={mapping.shopperLink} paid={paid} />}
                   </s-stack>
                 </s-stack>
               </s-table-cell>

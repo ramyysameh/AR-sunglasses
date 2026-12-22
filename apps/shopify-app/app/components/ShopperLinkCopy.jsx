@@ -16,7 +16,7 @@ export async function copyShopperLink(link) {
 
 // A plain <button>: React 18 silently drops onClick on Polaris s-* elements in
 // this app, so the Copy control cannot be an s-button.
-export default function ShopperLinkCopy({ link }) {
+export default function ShopperLinkCopy({ link, paid = true }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -37,6 +37,7 @@ export default function ShopperLinkCopy({ link }) {
       <button type="button" className="workspace-copy-button" onClick={handleCopy}>
         {copied ? 'Copied' : 'Copy'}
       </button>
+      {!paid && <s-text color="subdued">Works once a plan is chosen</s-text>}
     </span>
   )
 }
