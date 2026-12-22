@@ -39,6 +39,8 @@ describe('purgeShopData and AI generations', () => {
       { shop: SHOP, day: '2026-12-23', source: 'chatgpt' },
       { shop: 'other.myshopify.com', day: '2026-12-23', source: 'chatgpt' },
     ]
+    const catalogRows = [{ shop: SHOP, productId: 'p1' }, { shop: 'other.myshopify.com', productId: 'p2' }]
+    const settingRows = [{ shop: SHOP }, { shop: 'other.myshopify.com' }]
     const prisma = {
       modelAsset: table([{ shop: SHOP, storageRef: 'a.glb' }]),
       productMapping: table([]),
@@ -51,6 +53,8 @@ describe('purgeShopData and AI generations', () => {
       mcpGrant: table([]),
       mcpAuthCode: table([]),
       tryonPageVisit: table(visitRows),
+      tryonCatalogItem: table(catalogRows),
+      shopSetting: table(settingRows),
     }
 
     const result = await purgeShopData(prisma, SHOP)
@@ -65,6 +69,9 @@ describe('purgeShopData and AI generations', () => {
     expect(offRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
     // Anonymous page-visit counts are per-shop rows too; other shops' stay.
     expect(visitRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
+    // Catalog copy and agent-search setting go too; other shops' stay.
+    expect(catalogRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
+    expect(settingRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
   })
 
   it('does not delete the free model claim', async () => {
@@ -81,6 +88,8 @@ describe('purgeShopData and AI generations', () => {
       mcpGrant: table([]),
       mcpAuthCode: table([]),
       tryonPageVisit: table([]),
+      tryonCatalogItem: table([]),
+      shopSetting: table([]),
       freeModelClaim: table(claimRows),
     }
 

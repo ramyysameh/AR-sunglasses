@@ -269,3 +269,43 @@ model TryonPageVisit {
   @@unique([shop, day, source])
   @@index([shop, day])
 }
+
+// A copy of each try-on product's PUBLIC storefront listing data (title, price,
+// image, link), kept so agent search never calls a shop's Admin API. The plan
+// is deliberately not stored: search checks it at query time. Deleted by
+// shop/redact.
+model TryonCatalogItem {
+  id             String   @id @default(uuid())
+  shop           String
+  productId      String
+  handle         String
+  title          String
+  vendor         String   @default("")
+  productType    String   @default("")
+  tags           String[] @default([])
+  imageUrl       String?
+  minPrice       Decimal  @db.Decimal(12, 2)
+  maxPrice       Decimal  @db.Decimal(12, 2)
+  currency       String
+  available      Boolean
+  onlineStoreUrl String
+  storeName      String
+  syncedAt       DateTime @default(now())
+
+  @@unique([shop, productId])
+  @@index([shop])
+}
+
+// Per-store switches that are not billing or try-on config. Deleted by shop/redact.
+model ShopSetting {
+  shop                String   @id
+  listedInAgentSearch Boolean  @default(true)
+  updatedAt           DateTime @updatedAt
+}
+
+// Resume position for long-running cron sweeps.
+model CronCursor {
+  name      String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
