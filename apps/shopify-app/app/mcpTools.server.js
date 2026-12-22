@@ -231,7 +231,7 @@ export function buildMcpServer({ shop, admin, engineUrl, planActive }) {
 
   server.registerTool('list_product_photos', {
     title: 'Product photos',
-    description: 'The photos on one product, with ids, for choosing the 3 or 4 that start_ai_model uses (front and both sides work best).',
+    description: 'The photos on one product, with their ids. A 3D model is built from 3 or 4 of them; front and both sides work best.',
     inputSchema: { productId: z.string().describe('Product id (gid://shopify/Product/... or the number).') },
     annotations: { title: 'Product photos', readOnlyHint: true, openWorldHint: false },
   }, gated('list_product_photos', async ({ productId }) => {
@@ -351,7 +351,7 @@ export function buildMcpServer({ shop, admin, engineUrl, planActive }) {
 
   server.registerTool('start_ai_model', {
     title: 'Create a 3D model with AI',
-    description: "Start building a 3D model from 3 or 4 of a product's own photos (front and sides work best). Uses one AI model from the plan's allowance once saved, and counts toward the daily and weekly limits. Takes several minutes; check it with list_ai_generations. Ask the merchant first.",
+    description: "Starts building a 3D model from 3 or 4 of a product's own photos (front and sides work best). It takes several minutes. Saving the result uses one AI model from the plan's allowance, and each start counts toward the daily and weekly limits.",
     inputSchema: {
       productId: z.string().describe('Product id (gid://shopify/Product/... or the number).'),
       imageIds: z.array(z.string()).min(3).max(4).optional()
