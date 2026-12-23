@@ -36,7 +36,7 @@ process.env.AWS_ACCESS_KEY_ID = 'key'
 process.env.AWS_SECRET_ACCESS_KEY = 'secret'
 process.env.S3_BUCKET = 'models-bucket'
 
-const { saveModelGlb, readModelGlb, deleteModelGlb } = await import('../app/storage.server.js')
+const { saveModelGlb, readModelGlb, deleteModelGlb, getObjectBytes } = await import('../app/storage.server.js')
 
 beforeEach(() => {
   hoisted.sent = []
@@ -126,5 +126,16 @@ describe('deleteModelGlb', () => {
       $metadata: { httpStatusCode: 403 },
     })
     await expect(deleteModelGlb('x.glb')).rejects.toThrow('denied')
+  })
+})
+
+describe('getObjectBytes', () => {
+  it('returns any object by key, or null when it is gone', async () => {
+    hoisted.nextResult = { Body: { transformToByteArray: async () => new Uint8Array([5, 6]) } }
+    const bytes = await getObjectBytes('engrave/shop/templates/1/model.jpg')
+    expect(hoisted.sent[0].input).toEqual({ Bucket: 'models-bucket', Key: 'engrave/shop/templates/1/model.jpg' })
+    expect([...bytes]).toEqual([5, 6])
+    hoisted.nextError = Object.assign(new Error('missing'), { name: 'NoSuchKey' })
+    expect(await getObjectBytes('gone')).toBeNull()
   })
 })

@@ -202,6 +202,15 @@ export async function putObject(key, bytes, contentType) {
 }
 
 /**
+ * Any private object's bytes (e.g. an engraving template photo), or null when
+ * the object is gone. Other failures rethrow, as readModelGlb.
+ * @returns {Promise<Buffer | null>}
+ */
+export async function getObjectBytes(key) {
+  return readModelGlb(key)
+}
+
+/**
  * Short-lived GET URL. `contentDisposition` (e.g. `attachment; filename="x.pdf"`)
  * makes the browser download instead of rendering inline.
  */
