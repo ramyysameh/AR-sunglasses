@@ -455,10 +455,22 @@ export async function layoutTextBlock({ lines, style, areaWmm, areaHmm, maxSizeM
  * character (cluster: a letter with its marks) is rotated rigidly about the
  * point under its ink centre to the tangent there.
  * Throws { code: 'RIM_TOO_LONG', maxChars } past 330° of arc.
+ *
+ * position 'bottom' (coin style) centres the line at 6 o'clock instead: the
+ * baseline is still the circle but the glyphs stand upright for a reader below,
+ * tops toward the centre (ink inside the circle), and still read left to right
+ * on screen in visual order (so Arabic reads right-to-left as usual). Used when
+ * a hang hole sits at 12 o'clock.
+ *
+ * glyphs[]: { gid, cluster, angleDeg, xMm, yMm }: angleDeg is the arc angle from
+ * the line's centre, positive toward the reader's right; (xMm, yMm) is the
+ * cluster's anchor point on the circle.
  */
-export async function layoutRimText({ text, style, radiusMm, sizeMm }) {
+export async function layoutRimText({ text, style, radiusMm, sizeMm, position = 'top' }) {
   checkSize(sizeMm)
   if (!(radiusMm > 0)) throw tagged('BAD_SIZE', 'rim radius must be positive')
+  if (position !== 'top' && position !== 'bottom') throw tagged('BAD_POSITION', `unknown rim position: ${position}`)
+  const bottom = position === 'bottom'
   const clean = String(text ?? '').trim()
   const u = await shapeUnit(clean, style)
   const s = sizeMm
@@ -486,15 +498,18 @@ export async function layoutRimText({ text, style, radiusMm, sizeMm }) {
     const theta = (cx - W / 2) / R
     const cos = Math.cos(theta)
     const sin = Math.sin(theta)
+    // Top: anchor at angle theta clockwise from 12 o'clock, glyph turned by +theta.
+    // Bottom: anchor theta to the right of 6 o'clock, glyph turned by -theta (upright for a reader below).
     const px = R * sin
-    const py = -R * cos
+    const py = bottom ? R * cos : -R * cos
+    const k = bottom ? -1 : 1
     for (const g of gs) {
       d += pathOf(g.cmds, (x, y) => {
         const lx = (g.x + x) * s - cx
         const ly = (g.y - y) * s
-        return [px + lx * cos - ly * sin, py + lx * sin + ly * cos]
+        return [px + lx * cos - k * ly * sin, py + k * lx * sin + ly * cos]
       })
-      placed.push({ gid: g.gid, cluster, angleDeg: (theta * 180) / Math.PI })
+      placed.push({ gid: g.gid, cluster, angleDeg: (theta * 180) / Math.PI, xMm: px, yMm: py })
     }
   }
   return { d, glyphs: placed }

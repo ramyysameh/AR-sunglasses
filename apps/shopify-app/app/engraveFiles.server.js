@@ -75,12 +75,30 @@ function parseFaceSvg(svg) {
 /* ------------------------------------------------------------ PDF building */
 
 // One optional content group for the whole document, registered in the catalog.
+// Shown on screen but never printed: printing the PDF straight to a laser driver
+// (which may cut red hairlines) skips the guide. /Usage states the intent; the
+// /AS entry makes viewers apply it on the Print event.
 function guideLayer(doc) {
   const ctx = doc.context
-  const ocg = ctx.register(ctx.obj({ Type: 'OCG', Name: PDFString.of(GUIDE_LAYER_NAME) }))
+  const ocg = ctx.register(
+    ctx.obj({
+      Type: 'OCG',
+      Name: PDFString.of(GUIDE_LAYER_NAME),
+      Usage: { Print: { PrintState: 'OFF' }, View: { ViewState: 'ON' } },
+    }),
+  )
   doc.catalog.set(
     PDFName.of('OCProperties'),
-    ctx.obj({ OCGs: [ocg], D: { Name: PDFString.of('Layers'), Order: [ocg], ON: [ocg], OFF: [] } }),
+    ctx.obj({
+      OCGs: [ocg],
+      D: {
+        Name: PDFString.of('Layers'),
+        Order: [ocg],
+        ON: [ocg],
+        OFF: [],
+        AS: [{ Event: 'Print', OCGs: [ocg], Category: ['Print'] }],
+      },
+    }),
   )
   return ocg
 }

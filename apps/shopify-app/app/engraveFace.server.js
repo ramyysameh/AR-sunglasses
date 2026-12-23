@@ -178,9 +178,8 @@ export function orientForNonzero(d) {
     const poly = pathPoints(subpathString(s))
     let area = 0
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) area += poly[j][0] * poly[i][1] - poly[i][0] * poly[j][1]
-    const xs = poly.map((p) => p[0])
-    const ys = poly.map((p) => p[1])
-    return { s, poly, area, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }
+    const b = boxOf(poly)
+    return { s, poly, area, box: [b.minX, b.minY, b.maxX, b.maxY] }
   })
   return subs
     .map((a, i) => {
@@ -199,12 +198,24 @@ export function orientForNonzero(d) {
     .join('')
 }
 
+// Min/max by loop: spreading a busy trace's points into Math.min/max overflows the call stack.
+function boxOf(pts) {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of pts) {
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  return { minX, minY, maxX, maxY }
+}
+
 function bbox(d) {
   const pts = pathPoints(d)
-  if (!pts.length) return null
-  const xs = pts.map((p) => p[0])
-  const ys = pts.map((p) => p[1])
-  return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }
+  return pts.length ? boxOf(pts) : null
 }
 
 function radialExtent(d, cx, cy) {
@@ -331,10 +342,15 @@ async function textArt(g, face) {
 
 /**
  * Rim text around a round piece, plus the radius left for the photo.
- * Starts from the brief's baseline (r - 0.9·font). Tall marks (Amiri's stacked
- * harakat, Ruqaa's swashes) can reach past the engraving circle from there, so
- * the measured ink is pulled back inside it; the photo circle is the brief's
- * r - 1.6·font, or smaller if descenders reach below it.
+ *
+ * A piece with a hang hole (at 12 o'clock) gets its rim text at the bottom,
+ * coin style, so the hole is never cut through the words; otherwise it runs
+ * over the top. Top: the baseline starts at the brief's r - 0.9·font (ink
+ * outside it). Bottom: the baseline starts on the engraving circle (ink inside
+ * it, only descenders outside). Either way the measured ink is then pulled
+ * inward until it stays inside the circle (tall marks, Ruqaa swashes,
+ * descenders), and the photo circle is the brief's r - 1.6·font, or smaller if
+ * the rim ink reaches further in.
  */
 export async function layoutRim({ template, rimText, rimStyle }) {
   const g = geometry(template)
@@ -342,12 +358,13 @@ export async function layoutRim({ template, rimText, rimStyle }) {
   const f = template.rimFontMm
   if (!(Number.isFinite(f) && f > 0)) throw tagged('BAD_TEMPLATE', `bad template rimFontMm: ${f}`)
   const style = rimStyle || DEFAULT_RIM_STYLE
+  const position = template.holeDmm > 0 ? 'bottom' : 'top'
   const limit = g.r - RIM_EDGE_MARGIN_MM
-  let baseline = g.r - f * RIM_BASELINE_EM
+  let baseline = position === 'top' ? g.r - f * RIM_BASELINE_EM : limit
   let lay
   let ext
   for (let i = 0; i < 4; i++) {
-    lay = await layoutRimText({ text: rimText, style, radiusMm: baseline, sizeMm: f })
+    lay = await layoutRimText({ text: rimText, style, radiusMm: baseline, sizeMm: f, position })
     ext = radialExtent(lay.d, 0, 0)
     if (ext.max <= limit + 1e-6) break
     baseline -= ext.max - limit + 1e-4
@@ -357,6 +374,7 @@ export async function layoutRim({ template, rimText, rimStyle }) {
   if (!(photoRadiusMm > 0)) throw tagged('BAD_TEMPLATE', 'rim font is too large for this piece')
   return {
     d: mapPath(lay.d, (x, y) => [g.cx + x, g.cy + y]),
+    position,
     baselineMm: baseline,
     outerInkMm: ext.max,
     innerInkMm: ext.min,
@@ -373,15 +391,15 @@ function fitArt(g, traced, radius) {
   const vcy = vb[1] + vb[3] / 2
   const pts = pathPoints(traced.d)
   if (!pts.length) throw tagged('EMPTY_LINE_ART', 'traced art has no paths')
-  let s
-  if (g.round) {
-    const far = Math.max(...pts.map(([x, y]) => Math.hypot(x - vcx, y - vcy)))
-    s = radius / far
-  } else {
-    const fx = Math.max(...pts.map(([x]) => Math.abs(x - vcx)))
-    const fy = Math.max(...pts.map(([, y]) => Math.abs(y - vcy)))
-    s = Math.min(g.aw / 2 / fx, g.ah / 2 / fy)
+  let far = 0
+  let fx = 0
+  let fy = 0
+  for (const [x, y] of pts) {
+    far = Math.max(far, Math.hypot(x - vcx, y - vcy))
+    fx = Math.max(fx, Math.abs(x - vcx))
+    fy = Math.max(fy, Math.abs(y - vcy))
   }
+  const s = g.round ? radius / far : Math.min(g.aw / 2 / fx, g.ah / 2 / fy)
   if (!Number.isFinite(s) || s <= 0) throw tagged('EMPTY_LINE_ART', 'traced art has no extent')
   return mapPath(orientForNonzero(traced.d), (x, y) => [g.cx + (x - vcx) * s, g.cy + (y - vcy) * s])
 }
@@ -413,16 +431,58 @@ async function photoArt(g, template, face, traced) {
  */
 export async function buildFaceArt({ template, face, traced }) {
   const g = geometry(template)
+  let art
   switch (face?.kind) {
     case 'blank':
       return { designD: '', layout: {} }
     case 'text':
-      return textArt(g, face)
+      art = await textArt(g, face)
+      break
     case 'photo':
-      return photoArt(g, template, face, traced)
+      art = await photoArt(g, template, face, traced)
+      break
     default:
       throw tagged('BAD_FACE', `unknown face kind: ${face?.kind}`)
   }
+  checkHole(template, g, art.designD)
+  return art
+}
+
+const HOLE_CLEARANCE_MM = 0.5
+
+function segmentDistance([px, py], [ax, ay], [bx, by]) {
+  const dx = bx - ax
+  const dy = by - ay
+  const len2 = dx * dx + dy * dy
+  const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+}
+
+/**
+ * The hang hole is cut out of the piece, so no design ink may come within
+ * 0.5 mm of it: no outline edge that close (each contour's sampled outline,
+ * closing edge included), and the hole centre not inside the filled ink
+ * (nonzero winding), which covers a hole sitting wholly inside a filled shape.
+ */
+function checkHole(template, g, designD) {
+  if (!designD || !(template.holeDmm > 0) || !Number.isFinite(template.holeOffsetMm)) return
+  const h = [g.cx, template.holeOffsetMm]
+  const limit = template.holeDmm / 2 + HOLE_CLEARANCE_MM
+  const collide = () => tagged('HOLE_COLLISION', 'the design reaches the hang hole')
+  let winding = 0
+  for (const s of splitSubpaths(designD)) {
+    const poly = pathPoints(subpathString(s))
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[j]
+      const b = poly[i]
+      if (segmentDistance(h, a, b) < limit) throw collide()
+      const side = (b[0] - a[0]) * (h[1] - a[1]) - (h[0] - a[0]) * (b[1] - a[1])
+      if (a[1] <= h[1]) {
+        if (b[1] > h[1] && side > 0) winding++
+      } else if (b[1] <= h[1] && side < 0) winding--
+    }
+  }
+  if (winding !== 0) throw collide()
 }
 
 function borderPaths(t, g) {

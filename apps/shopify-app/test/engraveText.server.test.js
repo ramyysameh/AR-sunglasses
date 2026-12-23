@@ -214,6 +214,32 @@ describe('layoutRimText', () => {
     expect(a.angleDeg).toBeGreaterThan(0)
   })
 
+  it('bottom position: coin style at 6 o\'clock, upright, same reading order', async () => {
+    const R = 13
+    const ar = await layoutRimText({ text: 'أحمد', style: 'naskh', radiusMm: R, sizeMm: 3, position: 'bottom' })
+    const first = ar.glyphs.find((g) => g.cluster === 0)
+    const last = ar.glyphs.find((g) => g.cluster === 3)
+    expect(first.xMm).toBeGreaterThan(last.xMm) // Arabic: first letter on the reader's right
+    expect(first.yMm).toBeGreaterThan(0) // below the centre
+    const b = pathBBox(ar.d)
+    expect(b.minY).toBeGreaterThan(0) // all ink in the bottom half
+    expect(b.minY).toBeLessThan(R - 1) // glyph tops reach in toward the centre
+    expect(b.maxY).toBeLessThanOrEqual(R + 3 * 0.8) // only descenders cross the baseline circle
+    const la = await layoutRimText({ text: 'Karma', style: 'latin', radiusMm: R, sizeMm: 3, position: 'bottom' })
+    const k = la.glyphs.find((g) => g.cluster === 0)
+    const a = la.glyphs.find((g) => g.cluster === 4)
+    expect(k.xMm).toBeLessThan(a.xMm) // Latin: left to right
+    // Same left-to-right spread as on top (a flipped-over arc would mirror it).
+    const top = await layoutRimText({ text: 'Karma', style: 'latin', radiusMm: R, sizeMm: 3 })
+    expect(top.glyphs.find((g) => g.cluster === 0).xMm).toBeCloseTo(k.xMm, 6)
+  })
+
+  it('rejects an unknown rim position', async () => {
+    await expect(layoutRimText({ text: 'Ali', style: 'latin', radiusMm: 13, sizeMm: 3, position: 'left' })).rejects.toMatchObject({
+      code: 'BAD_POSITION',
+    })
+  })
+
   it('throws RIM_TOO_LONG with a positive maxChars past 330 degrees', async () => {
     const long = Array(4).fill(RIM_TEXT).join(' ')
     const err = await layoutRimText({ text: long, style: 'naskh', radiusMm: 13, sizeMm: 2.6 }).catch((e) => e)

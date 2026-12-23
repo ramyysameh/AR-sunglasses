@@ -28,8 +28,8 @@ const bar = (over = {}) => ({
   outerHmm: 12,
   areaWmm: 44,
   areaHmm: 8,
-  holeDmm: 2.5,
-  holeOffsetMm: 3,
+  holeDmm: null, // a top-centre hole would sit inside this 8 mm area (HOLE_COLLISION)
+  holeOffsetMm: null,
   border: 'none',
   includeOutline: true,
   mirror: false,
@@ -42,7 +42,7 @@ const group = (svg, id) => svg.match(new RegExp(`<g id="${id}"[^>]*>([\\s\\S]*?)
 const groupTag = (svg, id) => svg.match(new RegExp(`<g id="${id}"[^>]*>`))?.[0]
 const pathDs = (inner) => [...inner.matchAll(/<path\b[^>]*\sd="([^"]*)"/g)].map((m) => m[1])
 const numbers = (d) => (d.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number)
-const maxDist = (d, cx, cy) => Math.max(...pathPoints(d).map(([x, y]) => Math.hypot(x - cx, y - cy)))
+const maxDist = (d, cx, cy) => pathPoints(d).reduce((m, [x, y]) => Math.max(m, Math.hypot(x - cx, y - cy)), 0)
 
 let traced
 beforeAll(async () => {
@@ -212,6 +212,61 @@ describe('buildFaceArt', () => {
     expect(rim.innerInkMm).toBeGreaterThan(rim.photoRadiusMm)
     expect(rim.photoRadiusMm).toBeLessThanOrEqual(13 - 2.6 * 1.6 + 1e-9)
     expect(layout.photoRadiusMm).toBeCloseTo(rim.photoRadiusMm, 9)
+  })
+
+  it('a holed piece puts the rim text at the bottom, clear of the hang hole', async () => {
+    const template = circle30() // hole Ø2 at 2.5 mm from the top
+    const rimText = 'ومن يتوكل على الله فهو حسبه'
+    const rim = await layoutRim({ template, rimText })
+    expect(rim.position).toBe('bottom')
+    const pts = pathPoints(rim.d)
+    expect(pts.reduce((s, p) => s + p[1], 0) / pts.length).toBeGreaterThan(15) // ink centroid below centre
+    expect(rim.outerInkMm).toBeLessThanOrEqual(13)
+    expect(rim.photoRadiusMm).toBeLessThan(rim.innerInkMm)
+    const { designD } = await buildFaceArt({ template, face: { kind: 'photo', photoKind: 'person', rimText }, traced })
+    const nearest = pathPoints(designD).reduce((m, [x, y]) => Math.min(m, Math.hypot(x - 15, y - 2.5)), Infinity)
+    expect(nearest).toBeGreaterThan(1 + 0.5)
+  })
+
+  it('a piece without a hole keeps the rim text on top', async () => {
+    const rim = await layoutRim({ template: circle30({ holeDmm: null }), rimText: 'Ahmed 2007' })
+    expect(rim.position).toBe('top')
+    const pts = pathPoints(rim.d)
+    expect(pts.reduce((s, p) => s + p[1], 0) / pts.length).toBeLessThan(15)
+  })
+
+  it('throws HOLE_COLLISION when design ink comes within 0.5 mm of the hole', async () => {
+    // Hole Ø3 near the centre, right where the name is laid out.
+    const template = circle30({ holeDmm: 3, holeOffsetMm: 13 })
+    await expect(buildFaceArt({ template, face: { kind: 'text', text: 'أحمد', style: 'ruqaa' } })).rejects.toMatchObject({
+      code: 'HOLE_COLLISION',
+    })
+    // A hole sitting wholly inside a filled shape (no outline near it) also collides.
+    const blob = { d: 'M0 0L100 0L100 100L0 100Z', viewBox: [0, 0, 100, 100] }
+    await expect(
+      buildFaceArt({ template: circle30({ holeDmm: 1, holeOffsetMm: 15 }), face: { kind: 'photo', photoKind: 'logo' }, traced: blob }),
+    ).rejects.toMatchObject({ code: 'HOLE_COLLISION' })
+  })
+
+  it('handles busy traced art (6,000 contours, 30,000 curves) without overflowing the stack', async () => {
+    let d = ''
+    for (let i = 0; i < 80; i++) {
+      for (let j = 0; j < 75; j++) {
+        const cx = 10 + i * 10
+        const cy = 10 + j * 10
+        const p = [0, 1, 2, 3, 4].map((k) => [cx + 3 * Math.cos((k * 2 * Math.PI) / 5), cy + 3 * Math.sin((k * 2 * Math.PI) / 5)])
+        d += `M ${p[0][0]} ${p[0][1]} `
+        for (let k = 1; k <= 5; k++) {
+          const [ax, ay] = p[k - 1]
+          const [bx, by] = p[k % 5]
+          d += `C ${ax + (bx - ax) / 3} ${ay + (by - ay) / 3}, ${ax + (2 * (bx - ax)) / 3} ${ay + (2 * (by - ay)) / 3}, ${bx} ${by} `
+        }
+      }
+    }
+    expect((d.match(/C/g) ?? []).length).toBe(30000)
+    const busy = { d, viewBox: [0, 0, 810, 760] }
+    const { designD } = await buildFaceArt({ template: circle30({ holeDmm: null }), face: { kind: 'photo', photoKind: 'logo' }, traced: busy })
+    expect(maxDist(designD, 15, 15)).toBeLessThanOrEqual(13 + 1e-3) // output coordinates are rounded to 0.001 mm
   })
 
   it('rim text on a non-round piece throws RIM_NOT_SUPPORTED', async () => {
