@@ -175,3 +175,17 @@ export async function purgeShopDesigns(db, shop, deleteObjects = deletePrefix) {
   const { count } = await db.engraveDesign.deleteMany({ where: { shop } })
   return { deleted: count }
 }
+
+export const templatePrefix = (shop) => `engrave/${shop}/templates/`
+
+/**
+ * Shop redact: the product templates' photos (engrave/<shop>/templates/, which
+ * include a real person on the model photo) go first, then the template rows.
+ * A storage failure rethrows with the rows untouched, so the retry runs again.
+ */
+export async function purgeShopTemplates(db, shop, deleteObjects = deletePrefix) {
+  requireShop(shop)
+  await deleteObjects(templatePrefix(shop))
+  const { count } = await db.engraveTemplate.deleteMany({ where: { shop } })
+  return { deleted: count }
+}

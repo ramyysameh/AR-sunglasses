@@ -17,6 +17,9 @@ vi.mock('../app/storage.server.js', () => ({
     storage.objects.delete(ref)
   },
   deletePrefix: async () => 0,
+  // engraveStore (reached through purgeShopData) imports these too.
+  putObject: async () => {},
+  presignGet: async () => 'https://s3.example/x',
 }))
 
 const { registerModelByUrl } = await import('../app/models.server.js')

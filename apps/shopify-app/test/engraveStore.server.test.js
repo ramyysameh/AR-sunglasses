@@ -10,6 +10,7 @@ import {
   cleanupDesigns,
   purgeShopDesigns,
   deleteDesign,
+  purgeShopTemplates,
 } from '../app/engraveStore.server.js'
 
 const SHOP = 'a.myshopify.com'
@@ -187,6 +188,45 @@ describe('cleanupDesigns', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining(bad.id))
     expect(good.id).not.toBe(bad.id)
     log.mockRestore()
+  })
+})
+
+describe('purgeShopTemplates', () => {
+  it("deletes the shop's template photos before its template rows, leaving other shops", async () => {
+    const db = createFakePrisma()
+    const piece = { shape: 'circle', outerWmm: 30, outerHmm: 30, areaWmm: 26, areaHmm: 26 }
+    for (const [shop, productId] of [[SHOP, 'gid://shopify/Product/1'], [SHOP, 'gid://shopify/Product/2'], ['b.myshopify.com', 'gid://shopify/Product/3']]) {
+      await db.engraveTemplate.upsert({ where: { shop_productId: { shop, productId } }, create: { shop, productId, ...piece }, update: {} })
+    }
+    const order = []
+    const deleteObjects = vi.fn(async (prefix) => {
+      order.push(`files ${prefix} rows=${db.engraveTemplate.rows.length}`)
+    })
+    expect(await purgeShopTemplates(db, SHOP, deleteObjects)).toEqual({ deleted: 2 })
+    expect(order).toEqual([`files engrave/${SHOP}/templates/ rows=3`])
+    expect(db.engraveTemplate.rows.map((r) => r.shop)).toEqual(['b.myshopify.com'])
+  })
+
+  it('keeps the rows when the photos cannot be deleted', async () => {
+    const db = createFakePrisma()
+    await db.engraveTemplate.upsert({
+      where: { shop_productId: { shop: SHOP, productId: 'p' } },
+      create: { shop: SHOP, productId: 'p', shape: 'bar', outerWmm: 1, outerHmm: 1, areaWmm: 1, areaHmm: 1 },
+      update: {},
+    })
+    await expect(purgeShopTemplates(db, SHOP, async () => { throw new Error('s3 down') })).rejects.toThrow('s3 down')
+    expect(db.engraveTemplate.rows).toHaveLength(1)
+  })
+
+  it('refuses an empty shop before touching storage or rows', async () => {
+    const db = createFakePrisma()
+    const deleteObjects = vi.fn()
+    const deleteMany = vi.spyOn(db.engraveTemplate, 'deleteMany')
+    for (const bad of [undefined, '', null, 42]) {
+      await expect(purgeShopTemplates(db, bad, deleteObjects)).rejects.toThrow(TypeError)
+    }
+    expect(deleteObjects).not.toHaveBeenCalled()
+    expect(deleteMany).not.toHaveBeenCalled()
   })
 })
 

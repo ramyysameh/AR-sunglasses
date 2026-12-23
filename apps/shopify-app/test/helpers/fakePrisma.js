@@ -296,6 +296,12 @@ export function createFakePrisma() {
       Object.assign(row, checkedData(data, 'engraveTemplate.update'), { updatedAt: new Date() })
       return copy(row)
     },
+    async deleteMany({ where }) {
+      const keep = templates.filter((row) => !matches(row, where))
+      const count = templates.length - keep.length
+      templates.splice(0, templates.length, ...keep)
+      return { count }
+    },
   }
   const prisma = {
     modelGeneration,
