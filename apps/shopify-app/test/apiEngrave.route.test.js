@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   faceErrors: {},
   saved: null,
   saveError: null,
+  design: null,
   markCalls: [],
   usage: [],
   objects: new Map(),
@@ -80,11 +81,13 @@ vi.mock('../app/engraveLineArt.server.js', () => ({
   },
   renderLineArt: async ({ photo, kind, onUsage }) => {
     const n = h.renders.push({ photo, kind })
+    // A refused/failed call throws at once, before it bills; a good one bills
+    // after a short wait, so a sibling's failure lands while it is in flight.
+    if (h.renderErrors[n]) throw h.renderErrors[n]
     h.inFlight++
     h.peak = Math.max(h.peak, h.inFlight)
     await new Promise((r) => setTimeout(r, 5))
     h.inFlight--
-    if (h.renderErrors[n]) throw h.renderErrors[n]
     await onUsage?.({ input_tokens: 1 }, 'model-x')
     return Buffer.from(`lineart-${kind}-${n}`)
   },
@@ -128,6 +131,7 @@ vi.mock('../app/engraveStore.server.js', () => ({
     return { id: 'design-1', token: 'tok-123', code: 'LU-7K3Q9' }
   },
   presignDesignFile: async ({ shop, id, name }) => `https://s3.test/engrave/${shop}/${id}/${name}`,
+  getDesignByToken: async (_db, token) => (h.design && token === h.design.token ? h.design : null),
   markInCart: async (_db, args) => {
     h.markCalls.push(args)
     return args.token === 'tok-123' && args.id === 'design-1'
@@ -236,6 +240,7 @@ beforeEach(() => {
     faceErrors: {},
     saved: null,
     saveError: null,
+    design: { id: 'design-1', shop: SHOP, token: 'tok-123', variantId: 'gid://shopify/ProductVariant/2', status: 'preview' },
     markCalls: [],
     usage: [],
     objects: new Map([
@@ -390,7 +395,7 @@ describe('POST /api/engrave step=preview: text designs', () => {
     expect(names).toEqual(
       ['both.pdf', 'front.pdf', 'front.svg', 'preview-back.jpg', 'preview-front.jpg', 'preview-model.jpg'].sort(),
     )
-    expect(h.saved).toMatchObject({ shop: SHOP, productId: PRODUCT, front: TEXT_FRONT, back: BLANK })
+    expect(h.saved).toMatchObject({ shop: SHOP, productId: PRODUCT, variantId: VARIANT, front: TEXT_FRONT, back: BLANK })
     expect(h.saved.files['front.svg'].contentType).toBe('image/svg+xml')
     expect(h.saved.files['front.pdf'].contentType).toBe('application/pdf')
     expect(h.saved.files['preview-model.jpg'].contentType).toBe('image/jpeg')
@@ -417,6 +422,7 @@ describe('POST /api/engrave step=preview: text designs', () => {
     const res = await post({ back: { kind: 'text', text: '2026', style: 'latin' } })
     expect(res.status).toBe(200)
     expect((await res.json()).variantId).toBe('gid://shopify/ProductVariant/2')
+    expect(h.saved.variantId).toBe('gid://shopify/ProductVariant/2') // server-picked, not the page's
     expect(Object.keys(h.saved.files)).toEqual(expect.arrayContaining(['front.svg', 'front.pdf', 'back.svg', 'back.pdf', 'both.pdf']))
     expect(h.reserveCalls[0]).toMatchObject({ kind: 'text', count: 1 })
   })
@@ -482,13 +488,23 @@ describe('POST /api/engrave step=preview: photo designs', () => {
     expect(h.peak).toBe(2)
   })
 
-  it('releases both attempts and answers 502 AI_FAILED when the second render throws', async () => {
+  it('second render throws: 502 AI_FAILED, only the unbilled side is given back (Ruling R8)', async () => {
     h.renderErrors[2] = tag('AI_FAILED')
     const res = await twoPhotos()
     expect(res.status).toBe(502)
     expect((await res.json()).code).toBe('AI_FAILED')
-    expect(h.released.sort()).toEqual(['att-1', 'att-2'])
+    // The front was still rendering when the back failed: the route waited for
+    // it, so its usage row was written and its (billed) attempt stays counted.
+    expect(h.usage.map((u) => u.ref)).toEqual(['engrave:att-1'])
+    expect(h.released).toEqual(['att-2'])
     expect(h.saved).toBe(null)
+  })
+
+  it('a refused photo cannot launder the other side: repeated tries stay counted', async () => {
+    h.renderErrors[2] = tag('PHOTO_REFUSED')
+    expect((await twoPhotos()).status).toBe(422)
+    expect(h.released).toEqual(['att-2'])
+    expect(h.released).not.toContain('att-1')
   })
 
   it('maps a refused photo to 422 PHOTO_REFUSED and gives the attempt back', async () => {
@@ -499,12 +515,13 @@ describe('POST /api/engrave step=preview: photo designs', () => {
     expect(h.released).toEqual(['att-1'])
   })
 
-  it('maps a drawing-free line art to 422 EMPTY_LINE_ART and gives the attempt back', async () => {
+  it('maps a drawing-free line art to 422 EMPTY_LINE_ART; the render billed, so the attempt stays counted', async () => {
     h.bitmapError = tag('EMPTY_LINE_ART')
     const res = await post({ front: PHOTO_PERSON }, { photos: { frontPhoto: JPEG } })
     expect(res.status).toBe(422)
     expect((await res.json()).code).toBe('EMPTY_LINE_ART')
-    expect(h.released).toEqual(['att-1'])
+    expect(h.usage).toHaveLength(1)
+    expect(h.released).toEqual([])
   })
 
   it('checks the rim text before paying for AI (RIM_TOO_LONG 422 with maxChars)', async () => {
@@ -559,6 +576,7 @@ describe('POST /api/engrave step=preview: photo designs', () => {
         expect(body.code).toBe('SETUP_ERROR')
         expect(JSON.stringify(body)).not.toContain('internal detail')
         expect(spy.mock.calls.some((args) => args.join(' ').includes(PRODUCT) && args.join(' ').includes(code))).toBe(true)
+        expect(h.released).toEqual([]) // after the paid render: stays counted
       } finally {
         spy.mockRestore()
       }
@@ -620,9 +638,19 @@ describe('POST /api/engrave step=preview: back option and variant', () => {
 })
 
 describe('POST /api/engrave step=cart', () => {
-  it('404 for a wrong token', async () => {
-    const res = await cart({ token: 'wrong', variantId: VARIANT })
-    expect(res.status).toBe(404)
+  it('404 for a wrong token, a wrong design id or another shop\'s design', async () => {
+    expect((await cart({ token: 'wrong', variantId: 'gid://shopify/ProductVariant/2' })).status).toBe(404)
+    expect((await cart({ designId: 'design-2', variantId: 'gid://shopify/ProductVariant/2' })).status).toBe(404)
+    h.design = { ...h.design, shop: 'someone-else.myshopify.com' }
+    expect((await cart({ variantId: 'gid://shopify/ProductVariant/2' })).status).toBe(404)
+    expect(h.markCalls).toEqual([])
+  })
+
+  it('409 VARIANT_MISMATCH when the cart variant is not the one picked at preview (Ruling R9)', async () => {
+    const res = await cart({ variantId: 'gid://shopify/ProductVariant/1' })
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('VARIANT_MISMATCH')
+    expect(h.markCalls).toEqual([])
   })
 
   it('200 { ok: true } for the right token, recording the variant', async () => {

@@ -52,6 +52,13 @@ describe('saveDesign', () => {
     expect((await getDesignByToken(db, out.token)).id).toBe(out.id)
     expect(await getDesignByToken(db, 'nope')).toBeNull()
   })
+  it('records the server-picked variant on the design', async () => {
+    const db = createFakePrisma()
+    const out = await saveDesign(db, {
+      shop: SHOP, productId: 'p1', variantId: 'gid://shopify/ProductVariant/7', front: {}, back: {}, files: {}, putObject: async () => {},
+    })
+    expect((await getDesignByToken(db, out.token)).variantId).toBe('gid://shopify/ProductVariant/7')
+  })
   it('retries on a unique-constraint collision', async () => {
     const db = createFakePrisma()
     const real = db.engraveDesign.create

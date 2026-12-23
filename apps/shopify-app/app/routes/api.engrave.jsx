@@ -13,7 +13,7 @@ import { buildFaceArt, faceSvg, layoutRim } from '../engraveFace.server'
 import { svgToPdf, twoFacePdf } from '../engraveFiles.server'
 import { renderCloseUp, renderOnModel } from '../engravePreview.server'
 import { pickVariant } from '../engraveVariant.server'
-import { saveDesign, presignDesignFile, markInCart } from '../engraveStore.server'
+import { saveDesign, presignDesignFile, markInCart, getDesignByToken } from '../engraveStore.server'
 import { getTemplate } from '../engraveTemplates.server'
 import { MAX_PHOTO_BYTES, getObjectBytes } from '../storage.server'
 
@@ -29,11 +29,16 @@ import { MAX_PHOTO_BYTES, getObjectBytes } from '../storage.server'
 // step=preview order: validate -> gate/billing -> template -> variant (so
 // BACK_UNAVAILABLE costs nothing) -> reserve attempts -> cheap checks (text
 // layout, rim fit, photo decode, template photos) -> AI line art in parallel ->
-// faces -> files -> previews -> save. AI attempts are given back when anything
-// fails up to and including the line-art tracing; once the drawings are paid
-// for, later failures keep the attempts counted (otherwise a design that fails
-// after the AI step could loop paid renders for free). Text-only attempts are
-// never given back: they only bound CPU work and the daily cap is generous.
+// faces -> files -> previews -> save. A released attempt counts against no
+// cap, so only attempts nothing was paid for are given back: all of them when a
+// check fails before the AI step, and in the AI step only the photo faces whose
+// render never billed (Ruling R8: a billed render stays counted whatever fails
+// after it, or one good photo + one refused photo would loop paid renders for
+// free). Text-only attempts are never given back: they only bound CPU work and
+// the daily cap is generous.
+//
+// The variant picked here is saved on the design; step=cart refuses any other
+// (Ruling R9), so an engraved back can't be ordered at the blank price.
 
 export const config = { maxDuration: 120 }
 
@@ -56,6 +61,7 @@ const STATUS = {
   NOT_SET_UP: 404,
   NOT_FOUND: 404,
   BACK_UNAVAILABLE: 409,
+  VARIANT_MISMATCH: 409,
   PHOTO_REFUSED: 422,
   EMPTY_LINE_ART: 422,
   TEXT_EMPTY: 422,
@@ -81,6 +87,7 @@ const MESSAGES = {
   NOT_SET_UP: 'Custom engraving is not available for this product.',
   NOT_FOUND: "We couldn't find your design. Make it again to add it to your cart.",
   BACK_UNAVAILABLE: 'Engraving on the back is not available for this product right now.',
+  VARIANT_MISMATCH: 'Your choices changed since the preview. Make the design again to add it to your cart.',
   PHOTO_REFUSED: "This photo couldn't be used. Try a different photo.",
   EMPTY_LINE_ART: "We couldn't make a drawing from this photo. Try a different photo.",
   TEXT_EMPTY: 'Type the text to engrave.',
@@ -286,7 +293,10 @@ export const action = async ({ request }) => {
   return step === 'cart' ? cartStep({ form, shop }) : previewStep({ request, form, shop })
 }
 
-/** The shopper added the design to the cart: keep it for the order (needs the design's token). */
+/**
+ * The shopper added the design to the cart: keep it for the order. Needs the
+ * design's token, and the variant must be the one the preview picked.
+ */
 async function cartStep({ form, shop }) {
   const designId = String(form.get('designId') ?? '')
   const token = String(form.get('token') ?? '')
@@ -296,7 +306,10 @@ async function cartStep({ form, shop }) {
   }
   let ok
   try {
-    ok = await markInCart(db, { shop, id: designId, token, variantId })
+    const design = await getDesignByToken(db, token)
+    if (!design || design.id !== designId || design.shop !== shop) return fail('NOT_FOUND')
+    if (design.variantId !== variantId) return fail('VARIANT_MISMATCH')
+    ok = await markInCart(db, { shop, id: designId, token, variantId: design.variantId })
   } catch (error) {
     console.error('engrave: cart step failed', shop, error)
     return fail('UNAVAILABLE')
@@ -379,18 +392,31 @@ async function previewStep({ request, form, shop }) {
     if (!modelPhoto || !closeupPhoto) throw tagged('BAD_TEMPLATE', 'a template photo is missing from storage')
 
     // 6. AI line art for every photo face, in parallel, traced to vectors.
-    const lineArt = await Promise.all(
+    // allSettled: a failed side must not answer while the other is still
+    // rendering, or that one bills (and records usage) after its attempt was
+    // given back. Then only the sides that never billed are released.
+    refundable = false
+    const billed = photoSides.map(() => false)
+    const settled = await Promise.allSettled(
       photoSides.map(async (side, i) => {
         const png = await renderLineArt({
           photo: normalised[i].bytes,
           kind: faces[side].photoKind,
-          onUsage: (usage, model) =>
-            recordOpenAiUsage(db, { shop, feature: 'engrave', model, ref: `engrave:${attemptIds[i]}`, usage }),
+          onUsage: async (usage, model) => {
+            billed[i] = true
+            await recordOpenAiUsage(db, { shop, feature: 'engrave', model, ref: `engrave:${attemptIds[i]}`, usage })
+          },
         })
         return { png, traced: await traceToPaths(await toBitmap(png)) }
       }),
     )
-    refundable = false
+    const failed = settled.find((r) => r.status === 'rejected')
+    if (failed) {
+      const unbilled = attemptIds.filter((_, i) => !billed[i])
+      if (unbilled.length) await releaseEngraveAttempts(db, unbilled)
+      throw failed.reason
+    }
+    const lineArt = settled.map((r) => r.value)
     for (const [i, side] of photoSides.entries()) {
       art[side] = await buildFaceArt({ template, face: faces[side], traced: lineArt[i].traced })
     }
@@ -434,7 +460,7 @@ async function previewStep({ request, form, shop }) {
     files['preview-front.jpg'] = { bytes: frontJpg, contentType: 'image/jpeg' }
     files['preview-back.jpg'] = { bytes: backJpg, contentType: 'image/jpeg' }
 
-    const design = await saveDesign(db, { shop, productId, front: faces.front, back: faces.back, files })
+    const design = await saveDesign(db, { shop, productId, variantId, front: faces.front, back: faces.back, files })
     const link = (name) => presignDesignFile({ shop, id: design.id, name, expiresIn: PREVIEW_URL_SECONDS })
     const [model, front, back] = await Promise.all([
       link('preview-model.jpg'),

@@ -34,14 +34,19 @@ function requireShop(shop) {
   }
 }
 
-export async function saveDesign(db, { shop, productId, front, back, files, putObject: put = putObject }) {
+/**
+ * `variantId` is the variant the server picked for this design (back engraved
+ * or blank); the cart step refuses any other, so a design can't be ordered at
+ * the wrong price.
+ */
+export async function saveDesign(db, { shop, productId, variantId = null, front, back, files, putObject: put = putObject }) {
   requireShop(shop)
   let row = null
   for (let attempt = 0; attempt < ID_ATTEMPTS; attempt++) {
     const ids = newDesignIds()
     try {
       row = await db.engraveDesign.create({
-        data: { id: randomUUID(), shop, productId, front, back, token: ids.token, code: ids.code },
+        data: { id: randomUUID(), shop, productId, variantId, front, back, token: ids.token, code: ids.code },
       })
       break
     } catch (e) {
