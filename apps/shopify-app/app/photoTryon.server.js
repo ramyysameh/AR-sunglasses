@@ -189,7 +189,7 @@ export async function releaseAttempt(db, id) {
 }
 
 let client = null
-function getClient() {
+export function getClient() {
   if (!client) client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
   return client
 }
