@@ -3,6 +3,8 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
+  ListObjectsV2Command,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { tagged } from './errors.server.js'
@@ -180,4 +182,75 @@ export async function deleteModelGlb(storageRef) {
       throw error
     }
   }
+}
+
+/**
+ * Generic helpers for the custom-engraving design files (private bucket
+ * objects under `engrave/<shop>/<id>/`). Same client and bucket as the model
+ * GLBs; nothing here is ever public - reads go through short-lived presigned
+ * URLs.
+ */
+export async function putObject(key, bytes, contentType) {
+  await getClient().send(
+    new PutObjectCommand({
+      Bucket: process.env.S3_BUCKET,
+      Key: key,
+      Body: bytes,
+      ContentType: contentType,
+    }),
+  )
+}
+
+/**
+ * Short-lived GET URL. `contentDisposition` (e.g. `attachment; filename="x.pdf"`)
+ * makes the browser download instead of rendering inline.
+ */
+export async function presignGet(key, { expiresIn = 300, contentDisposition } = {}) {
+  return getSignedUrl(
+    getClient(),
+    new GetObjectCommand({
+      Bucket: process.env.S3_BUCKET,
+      Key: key,
+      ...(contentDisposition ? { ResponseContentDisposition: contentDisposition } : {}),
+    }),
+    { expiresIn },
+  )
+}
+
+/**
+ * Deletes every object whose key starts with `prefix` (ListObjectsV2 +
+ * DeleteObjects, paginated). Empty prefix is refused: it would wipe the bucket.
+ * Rethrows every failure - callers delete rows only after this resolves.
+ * @returns {Promise<number>} objects deleted
+ */
+export async function deletePrefix(prefix) {
+  if (!prefix || typeof prefix !== 'string') {
+    throw new TypeError('deletePrefix: refusing an empty prefix')
+  }
+  let token
+  let total = 0
+  do {
+    const page = await getClient().send(
+      new ListObjectsV2Command({
+        Bucket: process.env.S3_BUCKET,
+        Prefix: prefix,
+        ContinuationToken: token,
+      }),
+    )
+    const keys = (page?.Contents ?? []).map((o) => ({ Key: o.Key }))
+    if (keys.length) {
+      const res = await getClient().send(
+        new DeleteObjectsCommand({
+          Bucket: process.env.S3_BUCKET,
+          Delete: { Objects: keys, Quiet: true },
+        }),
+      )
+      if (res?.Errors?.length) {
+        throw new Error(`deletePrefix: ${res.Errors.length} object(s) failed to delete under ${prefix}`)
+      }
+      total += keys.length
+    }
+    token = page?.IsTruncated ? page.NextContinuationToken : undefined
+  } while (token)
+  return total
 }

@@ -5,6 +5,7 @@ vi.mock('../app/storage.server.js', () => ({
   deleteModelGlb: async (key) => {
     deleted.push(key)
   },
+  deletePrefix: async () => 0,
 }))
 
 const { purgeShopData } = await import('../app/webhooks.server.js')
@@ -55,6 +56,7 @@ describe('purgeShopData and AI generations', () => {
       tryonPageVisit: table(visitRows),
       tryonCatalogItem: table(catalogRows),
       shopSetting: table(settingRows),
+      engraveDesign: table([]),
     }
 
     const result = await purgeShopData(prisma, SHOP)
@@ -91,11 +93,30 @@ describe('purgeShopData and AI generations', () => {
       tryonCatalogItem: table([]),
       shopSetting: table([]),
       freeModelClaim: table(claimRows),
+      engraveDesign: table([]),
     }
 
     await purgeShopData(prisma, SHOP)
 
     expect(claimRows).toHaveLength(1)
     expect(claimRows[0].shop).toBe(SHOP)
+  })
+})
+
+describe('purgeShopData and engraving designs', () => {
+  it("deletes the shop's design objects before its rows, leaving other shops", async () => {
+    const designs = [
+      { id: 'd1', shop: SHOP },
+      { id: 'd2', shop: 'other.myshopify.com' },
+    ]
+    const empty = () => table([])
+    const prisma = {
+      modelAsset: empty(), productMapping: empty(), session: empty(), shopSubscription: empty(),
+      modelGeneration: empty(), photoTryon: empty(), photoTryonOff: empty(), openAiUsage: empty(),
+      mcpGrant: empty(), mcpAuthCode: empty(), tryonPageVisit: empty(), tryonCatalogItem: empty(),
+      shopSetting: empty(), engraveDesign: table(designs),
+    }
+    await purgeShopData(prisma, SHOP)
+    expect(designs.map((d) => d.id)).toEqual(['d2'])
   })
 })

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 // and plain-value updates -- nothing more. Anything else THROWS instead of
 // quietly matching the wrong rows, and NULL follows SQL: it never satisfies
 // gte / lt / not.
-const OPERATORS = ['in', 'not', 'gte', 'lt']
+const OPERATORS = ['in', 'not', 'gte', 'lt', 'contains']
 const unsupported = (what) => new Error(`fakePrisma: unsupported ${what}`)
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !(v instanceof Date) && !Array.isArray(v)
 const isNil = (v) => v === null || v === undefined
@@ -27,6 +27,7 @@ function matches(row, where = {}) {
       }
       if ('gte' in cond && (isNil(value) || !(value >= cond.gte))) return false
       if ('lt' in cond && (isNil(value) || !(value < cond.lt))) return false
+      if ('contains' in cond && (isNil(value) || !String(value).includes(cond.contains))) return false
       return true
     }
     if (value instanceof Date && cond instanceof Date) return value.getTime() === cond.getTime()
@@ -52,7 +53,7 @@ function checkOrderBy(orderBy) {
 // Prisma ignores undefined fields; operator objects ({ increment: 1 }) are not
 // modelled, so refuse them. Arrays (photoRefs) and Json columns (calibration)
 // are stored as-is.
-const JSON_FIELDS = ['calibration']
+const JSON_FIELDS = ['calibration', 'front', 'back']
 function checkedData(data, method) {
   const out = {}
   for (const [key, value] of Object.entries(data ?? {})) {
@@ -202,8 +203,63 @@ export function createFakePrisma() {
       return { count }
     },
   }
+  // Custom-engraving designs (engraveStore.server.js). Unique token / code
+  // violations throw a P2002-coded error like Prisma; findMany adds
+  // cursor + skip (cursor { id }); updateMany/delete/deleteMany as above.
+  const designs = []
+  const designDefaults = { variantId: null, status: 'preview', keep: false, inCartAt: null }
+  const engraveDesign = {
+    rows: designs,
+    async create({ data }) {
+      const fields = checkedData(data, 'engraveDesign.create')
+      for (const unique of ['token', 'code']) {
+        if (designs.some((row) => row[unique] === fields[unique])) {
+          throw Object.assign(new Error(`Unique constraint failed on ${unique}`), { code: 'P2002' })
+        }
+      }
+      const row = { id: randomUUID(), ...designDefaults, createdAt: new Date(), ...fields }
+      designs.push(row)
+      return copy(row)
+    },
+    async findUnique({ where }) {
+      const keys = Object.keys(where ?? {})
+      if (keys.length !== 1 || !['id', 'token', 'code'].includes(keys[0])) throw unsupported(`engraveDesign.findUnique where ${JSON.stringify(keys)}`)
+      return copy(designs.find((row) => row[keys[0]] === where[keys[0]]))
+    },
+    async findMany({ where, orderBy, take, cursor, skip = 0 } = {}) {
+      checkOrderBy(orderBy)
+      let out = designs.filter((row) => matches(row, where))
+      if (orderBy) out = [...out].sort((a, b) => b.createdAt - a.createdAt)
+      if (cursor) {
+        const at = out.findIndex((row) => row.id === cursor.id)
+        out = at < 0 ? [] : out.slice(at)
+      }
+      out = out.slice(skip)
+      if (take) out = out.slice(0, take)
+      return out.map(copy)
+    },
+    async updateMany({ where, data }) {
+      const fields = checkedData(data, 'engraveDesign.updateMany')
+      const hit = designs.filter((row) => matches(row, where))
+      for (const row of hit) Object.assign(row, fields)
+      return { count: hit.length }
+    },
+    async delete({ where }) {
+      const id = idOnly(where, 'engraveDesign.delete')
+      const index = designs.findIndex((row) => row.id === id)
+      if (index < 0) throw new Error(`fakePrisma: no row ${id}`)
+      return copy(designs.splice(index, 1)[0])
+    },
+    async deleteMany({ where }) {
+      const keep = designs.filter((row) => !matches(row, where))
+      const count = designs.length - keep.length
+      designs.splice(0, designs.length, ...keep)
+      return { count }
+    },
+  }
   const prisma = {
     modelGeneration,
+    engraveDesign,
     engraveAttempt,
     modelAsset,
     freeModelClaim,
