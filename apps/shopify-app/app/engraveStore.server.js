@@ -116,15 +116,23 @@ export async function cleanupDesigns(db, { now = new Date(), deleteObjects = del
     await db.engraveDesign.findMany({ where: { keep: false, status: 'done', inCartAt: null, createdAt: { lt: cartCut } } }),
   ]
   let deleted = 0
+  let failed = 0
   const seen = new Set()
   for (const design of batches.flat()) {
     if (seen.has(design.id)) continue
     seen.add(design.id)
-    await deleteObjects(designPrefix(design.shop, design.id))
-    await db.engraveDesign.delete({ where: { id: design.id } })
-    deleted++
+    // One stuck design must not block the rest: its row stays (storage first,
+    // row second) and the next run retries it.
+    try {
+      await deleteObjects(designPrefix(design.shop, design.id))
+      await db.engraveDesign.delete({ where: { id: design.id } })
+      deleted++
+    } catch (error) {
+      failed++
+      console.error(`engrave cleanup failed for design ${design.id}: ${error?.message ?? error}`)
+    }
   }
-  return { deleted }
+  return { deleted, failed }
 }
 
 export async function purgeShopDesigns(db, shop, deleteObjects = deletePrefix) {

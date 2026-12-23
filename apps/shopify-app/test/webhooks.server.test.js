@@ -8,13 +8,17 @@ vi.mock('@aws-sdk/client-s3', () => {
     async send(command) {
       hoisted.sent.push(command)
       if (hoisted.nextError) throw hoisted.nextError
+      // deletePrefix (engraving designs) lists first: answer with an empty listing.
+      if (command.type === 'List') return { Contents: [], IsTruncated: false }
       return null
     }
   }
   class PutObjectCommand { constructor(i) { this.input = i; this.type = 'Put' } }
   class GetObjectCommand { constructor(i) { this.input = i; this.type = 'Get' } }
   class DeleteObjectCommand { constructor(i) { this.input = i; this.type = 'Delete' } }
-  return { S3Client: FakeClient, PutObjectCommand, GetObjectCommand, DeleteObjectCommand }
+  class ListObjectsV2Command { constructor(i) { this.input = i; this.type = 'List' } }
+  class DeleteObjectsCommand { constructor(i) { this.input = i; this.type = 'DeleteMany' } }
+  return { S3Client: FakeClient, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command, DeleteObjectsCommand }
 })
 
 process.env.S3_BUCKET = 'models-bucket'

@@ -110,17 +110,26 @@ describe('cleanupDesigns', () => {
       seenAtDelete.push([prefix, db.engraveDesign.rows.some((r) => prefix === `engrave/${SHOP}/${r.id}/`)])
     })
     const out = await cleanupDesigns(db, { now, deleteObjects })
-    expect(out).toEqual({ deleted: 3 })
+    expect(out).toEqual({ deleted: 3, failed: 0 })
     expect(deleteObjects).toHaveBeenCalledWith(`engrave/${SHOP}/${p31.id}/`)
     expect(seenAtDelete.every(([, rowStillThere]) => rowStillThere)).toBe(true)
     expect(db.engraveDesign.rows.map((r) => r.id).sort()).toEqual([p29.id, c179.id, kept.id].sort())
     expect([c181.id, d181.id]).not.toEqual(expect.arrayContaining(db.engraveDesign.rows.map((r) => r.id)))
   })
-  it('keeps the row when the storage delete fails', async () => {
+  it('keeps a failing design, logs it, and still cleans the others', async () => {
     const db = createFakePrisma()
-    await seed(db, { status: 'preview', createdAt: ago(40) })
-    await expect(cleanupDesigns(db, { now, deleteObjects: async () => { throw new Error('boom') } })).rejects.toThrow('boom')
-    expect(db.engraveDesign.rows).toHaveLength(1)
+    const bad = await seed(db, { status: 'preview', createdAt: ago(41) })
+    const good = await seed(db, { status: 'preview', createdAt: ago(40) })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const deleteObjects = async (prefix) => {
+      if (prefix.includes(bad.id)) throw new Error('boom')
+    }
+    const out = await cleanupDesigns(db, { now, deleteObjects })
+    expect(out).toEqual({ deleted: 1, failed: 1 })
+    expect(db.engraveDesign.rows.map((r) => r.id)).toEqual([bad.id])
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(bad.id))
+    expect(good.id).not.toBe(bad.id)
+    log.mockRestore()
   })
 })
 

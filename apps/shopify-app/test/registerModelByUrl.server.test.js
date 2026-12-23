@@ -16,6 +16,7 @@ vi.mock('../app/storage.server.js', () => ({
   deleteModelGlb: async (ref) => {
     storage.objects.delete(ref)
   },
+  deletePrefix: async () => 0,
 }))
 
 const { registerModelByUrl } = await import('../app/models.server.js')
