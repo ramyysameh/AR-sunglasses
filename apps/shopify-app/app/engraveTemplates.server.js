@@ -174,14 +174,47 @@ const SIZE_LABEL = {
   areaHmm: 'engraving area height',
 }
 
+/**
+ * How far the drawn border's ink reaches outside the engraving area, in mm:
+ * engraveFace draws a 0.4 mm ring centred 0.6 mm out (outer edge 0.8 mm), and
+ * a double border adds a second ring 0.8 mm further (outer edge 1.6 mm).
+ * test/engraveFace.server.test.js checks these against the drawn rings.
+ */
+export const BORDER_EXTENT_MM = { none: 0, ring: 0.8, double: 1.6 }
+export const HOLE_CLEARANCE_MM = 0.5
+
+// Distance from the hang hole's edge to the engraving area grown by its border
+// (negative when they overlap). The area is centred in the piece.
+function holeGap(t, extent) {
+  const hx = t.outerWmm / 2
+  const hy = t.holeOffsetMm
+  const hr = t.holeDmm / 2
+  const cx = t.outerWmm / 2
+  const cy = t.outerHmm / 2
+  if (t.shape === 'circle') return Math.hypot(hx - cx, hy - cy) - hr - (t.areaWmm / 2 + extent)
+  const dx = Math.max(0, Math.abs(hx - cx) - (t.areaWmm / 2 + extent))
+  const dy = Math.max(0, Math.abs(hy - cy) - (t.areaHmm / 2 + extent))
+  return Math.hypot(dx, dy) - hr
+}
+
+const SIZE_EPS = 1e-9
+
 function validate(t, options) {
   const errors = {}
   if (!SHAPES.includes(t.shape)) errors.shape = 'Choose round, bar or plate.'
   for (const k of SIZE_FIELDS) {
     if (!isPositive(t[k])) errors[k] = `Enter the ${SIZE_LABEL[k]} in mm (above 0).`
   }
-  if (!errors.areaWmm && !errors.outerWmm && t.areaWmm > t.outerWmm) errors.areaWmm = 'The engraving area can’t be wider than the piece.'
-  if (!errors.areaHmm && !errors.outerHmm && t.areaHmm > t.outerHmm) errors.areaHmm = 'The engraving area can’t be taller than the piece.'
+  if (!BORDERS.includes(t.border)) errors.border = 'Choose a border.'
+  // The area plus whatever border is drawn round it must stay on the piece.
+  const extent = BORDER_EXTENT_MM[t.border] ?? 0
+  const withBorder = extent ? ` With the ${t.border === 'double' ? 'double ' : ''}border (${extent} mm each side) it must fit inside the piece: make the area smaller or choose a thinner border.` : ''
+  if (!errors.areaWmm && !errors.outerWmm && t.areaWmm + 2 * extent > t.outerWmm + SIZE_EPS) {
+    errors.areaWmm = extent ? `The engraving area is too wide for this piece.${withBorder}` : 'The engraving area can’t be wider than the piece.'
+  }
+  if (t.shape !== 'circle' && !errors.areaHmm && !errors.outerHmm && t.areaHmm + 2 * extent > t.outerHmm + SIZE_EPS) {
+    errors.areaHmm = extent ? `The engraving area is too tall for this piece.${withBorder}` : 'The engraving area can’t be taller than the piece.'
+  }
 
   if (t.holeDmm !== null) {
     if (!isPositive(t.holeDmm)) errors.holeDmm = 'Enter the hole size in mm (above 0), or leave it empty.'
@@ -189,12 +222,21 @@ function validate(t, options) {
       errors.holeOffsetMm = 'Enter how far the hole centre is from the top edge, in mm.'
     } else if (!errors.outerWmm && !errors.outerHmm && !errors.shape && !holeInside(t)) {
       errors.holeDmm = 'The hole must sit wholly inside the piece. Check its size and position.'
+    } else if (
+      !SIZE_FIELDS.some((k) => errors[k]) &&
+      !errors.shape &&
+      !errors.border &&
+      holeGap(t, extent) < HOLE_CLEARANCE_MM - SIZE_EPS
+    ) {
+      // The laser cuts the hole out of the piece: nothing engraved may reach it.
+      errors.holeDmm = extent
+        ? `The hole must stay at least ${HOLE_CLEARANCE_MM} mm clear of the engraving area and its border (${extent} mm round the area). Make the area smaller, move the hole nearer the edge, or choose a thinner border.`
+        : `The hole must stay at least ${HOLE_CLEARANCE_MM} mm clear of the engraving area. Make the area smaller or move the hole nearer the edge.`
     }
   } else if (t.holeOffsetMm !== null && !Number.isFinite(t.holeOffsetMm)) {
     errors.holeOffsetMm = 'Enter a number in mm, or leave it empty.'
   }
 
-  if (!BORDERS.includes(t.border)) errors.border = 'Choose a border.'
   if (!isPositive(t.hairlineMm)) errors.hairlineMm = 'Enter the outline line width in mm (above 0).'
   if (!(Number.isFinite(t.rimFontMm) && t.rimFontMm >= MIN_RIM_FONT_MM)) {
     errors.rimFontMm = `Text around a photo must be at least ${MIN_RIM_FONT_MM} mm high to engrave clearly.`

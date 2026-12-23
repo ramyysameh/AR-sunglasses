@@ -126,7 +126,7 @@ describe('faceSvg: text face on a Ø30 medallion', () => {
   })
 
   it('preview and file carry exactly the same design paths', async () => {
-    const template = circle30({ mirror: true, border: 'double' })
+    const template = circle30({ mirror: true, border: 'double', holeDmm: null })
     const { designD } = await buildFaceArt({ template, face: { kind: 'photo', photoKind: 'person', rimText: 'Ahmed 2007' }, traced })
     const file = faceSvg({ template, designD, mode: 'file' })
     const preview = faceSvg({ template, designD, mode: 'preview' })
@@ -145,6 +145,38 @@ describe('faceSvg: text face on a Ø30 medallion', () => {
     expect(Math.max(...xs)).toBeCloseTo(28.6, 3)
     const dbl = faceSvg({ template: circle30({ border: 'double' }), designD: '', mode: 'preview' })
     expect([...group(dbl, 'design')[1].matchAll(/stroke-width="0.4"/g)]).toHaveLength(2)
+  })
+
+  it('writes one <path> per glyph (and one for photo art), identical in file and preview', async () => {
+    // CorelDRAW / laser front-ends fill one combined curve even-odd: overlapping glyphs would go hollow.
+    const template = circle30({ mirror: true })
+    const text = await buildFaceArt({ template, face: { kind: 'text', text: 'أحمد', style: 'ruqaa', dateLine: '2007' } })
+    expect(text.designPaths.length).toBeGreaterThanOrEqual(2)
+    expect(text.designD).toBe(text.designPaths.join(''))
+    const file = faceSvg({ template, designPaths: text.designPaths, mode: 'file' })
+    const preview = faceSvg({ template, designPaths: text.designPaths, mode: 'preview' })
+    expect(pathDs(group(file, 'design')[1])).toEqual(text.designPaths)
+    expect(pathDs(group(file, 'design')[1])).toEqual(pathDs(group(preview, 'design')[1]))
+    // two Latin glyphs: at least two paths
+    const two = await buildFaceArt({ template, face: { kind: 'text', text: 'AB', style: 'latin' } })
+    expect(two.designPaths.length).toBeGreaterThanOrEqual(2)
+    // photo + rim: the art is one path, each rim glyph another
+    const photo = await buildFaceArt({ template, face: { kind: 'photo', photoKind: 'person', rimText: 'Ahmed' }, traced })
+    expect(photo.designPaths.length).toBeGreaterThanOrEqual(6)
+    const pf = faceSvg({ template, designPaths: photo.designPaths, mode: 'file' })
+    const pp = faceSvg({ template, designPaths: photo.designPaths, mode: 'preview' })
+    expect(group(pf, 'design')[1]).toBe(group(pp, 'design')[1])
+  })
+
+  it("the border's drawn extent matches what template validation allows for (BORDER_EXTENT_MM)", async () => {
+    const { BORDER_EXTENT_MM } = await import('../app/engraveTemplates.server.js')
+    for (const border of ['none', 'ring', 'double']) {
+      const svg = faceSvg({ template: circle30({ border, holeDmm: null }), designPaths: [], mode: 'preview' })
+      const rings = [...group(svg, 'design')[1].matchAll(/<path\b[^>]*\sd="([^"]*)"[^>]*stroke-width="([\d.]+)"/g)]
+      // rightmost ink (the Bézier circles pass exactly through their x-axis points)
+      const reach = rings.reduce((m, r) => Math.max(m, Math.max(...pathPoints(r[1]).map(([x]) => x)) - 15 + Number(r[2]) / 2), 13)
+      expect(reach - 13).toBeCloseTo(BORDER_EXTENT_MM[border], 3)
+    }
   })
 
   it('rejects an unknown mode', () => {
@@ -171,6 +203,19 @@ describe('buildFaceArt', () => {
     expect(maxDist(plain.designD, 15, 15)).toBeLessThanOrEqual(13 + 1e-6)
     expect(dated.layout.dateSizeMm).toBeCloseTo(dated.layout.sizeMm * 0.6, 6)
     expect(dated.designD.length).toBeGreaterThan(plain.designD.length)
+  })
+
+  it('throws TEXT_TOO_LONG when the date line would come out under 2.2 mm', async () => {
+    // A long name on a small bar: the name fits at ≥ 2.2 mm, but the date (60 %) would not.
+    const template = bar({ outerWmm: 40, outerHmm: 9, areaWmm: 34, areaHmm: 5 })
+    const face = { kind: 'text', text: 'Mohammed Abdelrahman Mostafa', style: 'latin' }
+    const plain = await buildFaceArt({ template, face })
+    expect(plain.layout.sizeMm).toBeGreaterThanOrEqual(2.2)
+    expect(plain.layout.sizeMm * 0.6).toBeLessThan(2.2)
+    await expect(buildFaceArt({ template, face: { ...face, dateLine: '26/4/2007' } })).rejects.toMatchObject({ code: 'TEXT_TOO_LONG' })
+    // short enough: the date is ≥ 2.2 mm
+    const ok = await buildFaceArt({ template: bar(), face: { kind: 'text', text: 'Ahmed', style: 'latin', dateLine: '26/4/2007' } })
+    expect(ok.layout.dateSizeMm).toBeGreaterThanOrEqual(2.2)
   })
 
   it('long text on a bar stays inside the area rectangle', async () => {
@@ -265,6 +310,17 @@ describe('buildFaceArt', () => {
     await expect(
       buildFaceArt({ template: circle30({ holeDmm: 1, holeOffsetMm: 15 }), face: { kind: 'photo', photoKind: 'logo' }, traced: blob }),
     ).rejects.toMatchObject({ code: 'HOLE_COLLISION' })
+  })
+
+  it('throws HOLE_COLLISION when only the border ring reaches the hole', async () => {
+    // Ø20 area, hole Ø2 centred 3.2 mm down: text (inside r 10) clears it, a ring (out to 10.8) does not.
+    const template = circle30({ areaWmm: 20, areaHmm: 20, holeDmm: 2, holeOffsetMm: 3.2 })
+    const face = { kind: 'text', text: 'أحمد', style: 'ruqaa' }
+    await expect(buildFaceArt({ template, face })).resolves.toBeTruthy()
+    await expect(buildFaceArt({ template: { ...template, border: 'ring' }, face })).rejects.toMatchObject({ code: 'HOLE_COLLISION' })
+    // a ring round a hole that sits well inside it (hole inside the area disc but away from the stroke) is about ink, not the ring
+    const inner = circle30({ border: 'ring', holeDmm: 1, holeOffsetMm: 15 })
+    await expect(buildFaceArt({ template: inner, face: { kind: 'photo', photoKind: 'logo' }, traced: { d: 'M0 0L10 0L10 10L0 10Z', viewBox: [0, 0, 100, 100] } })).resolves.toBeTruthy()
   })
 
   it('handles busy traced art (6,000 contours, 30,000 curves) without overflowing the stack', async () => {

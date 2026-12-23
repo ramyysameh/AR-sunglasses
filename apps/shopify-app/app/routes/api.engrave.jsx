@@ -447,8 +447,8 @@ async function previewStep({ request, form, shop }) {
     const fileSvg = {}
     const previewSvg = {}
     for (const side of SIDES) {
-      fileSvg[side] = faceSvg({ template: tplFor(side), designD: art[side].designD, mode: 'file' })
-      previewSvg[side] = faceSvg({ template: tplFor(side), designD: art[side].designD, mode: 'preview' })
+      fileSvg[side] = faceSvg({ template: tplFor(side), designPaths: art[side].designPaths, mode: 'file' })
+      previewSvg[side] = faceSvg({ template: tplFor(side), designPaths: art[side].designPaths, mode: 'preview' })
     }
     const engraved = SIDES.filter((s) => faces[s].kind !== 'blank')
     const [facePdfs, bothPdf] = await Promise.all([

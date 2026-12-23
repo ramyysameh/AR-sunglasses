@@ -129,9 +129,47 @@ describe('saveTemplate', () => {
     expect((await saveTemplate(db, { shop: SHOP, productId: P2, fields: { ...bar, holeDmm: 2, holeOffsetMm: 11.5 } })).errors.holeDmm).toBeTruthy()
     // a hole size with no position
     expect((await saveTemplate(db, { shop: SHOP, productId: P2, fields: { ...bar, holeDmm: 2 } })).errors.holeOffsetMm).toBeTruthy()
-    // inside: saved
-    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { ...PIECE, holeDmm: 3, holeOffsetMm: 3 } })).errors).toBeNull()
+    // inside, and clear of a 19 mm engraving circle: saved
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { ...PIECE, areaWmm: 19, holeDmm: 3, holeOffsetMm: 3 } })).errors).toBeNull()
     expect(await getTemplate(db, SHOP, P1)).toMatchObject({ holeDmm: 3, holeOffsetMm: 3 })
+  })
+
+  it('keeps the hang hole 0.5 mm clear of the engraving area and its border', async () => {
+    const db = createFakePrisma()
+    // Ø30, 3 mm hole centred 3 mm from the top: hole edge 10.5 mm from the centre.
+    const holed = { ...PIECE, holeDmm: 3, holeOffsetMm: 3 }
+    // a 26 mm area (r 13) runs into the hole
+    const big = await saveTemplate(db, { shop: SHOP, productId: P1, fields: holed })
+    expect(big.errors.holeDmm).toMatch(/hole/i)
+    // r 10 + 0.5 mm clearance just fits with no border...
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { ...holed, areaWmm: 20 } })).errors).toBeNull()
+    // ...but a ring (0.8 mm out) or a double ring (1.6 mm) reaches the hole
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { border: 'ring' } })).errors.holeDmm).toMatch(/border/i)
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { areaWmm: 18.4, border: 'ring' } })).errors).toBeNull()
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { border: 'double' } })).errors.holeDmm).toBeTruthy()
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { areaWmm: 16.8, border: 'double' } })).errors).toBeNull()
+
+    // bar 40 x 14, hole Ø2 centred 2 mm down: the area's top edge must stay ≥ 3.5 mm down
+    const bar = { shape: 'bar', outerWmm: 40, outerHmm: 14, areaWmm: 30, holeDmm: 2, holeOffsetMm: 2 }
+    expect((await saveTemplate(db, { shop: SHOP, productId: P2, fields: { ...bar, areaHmm: 8 } })).errors.holeDmm).toBeTruthy() // top at 3
+    expect((await saveTemplate(db, { shop: SHOP, productId: P2, fields: { ...bar, areaHmm: 7 } })).errors).toBeNull() // top at 3.5
+    expect((await saveTemplate(db, { shop: SHOP, productId: P2, fields: { border: 'ring' } })).errors.holeDmm).toBeTruthy()
+  })
+
+  it('keeps the area and its border on the piece', async () => {
+    const db = createFakePrisma()
+    // Ø30 with a 29 mm area: fine bare, a ring would be engraved past the edge (r 14.5 + 0.8)
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { ...PIECE, areaWmm: 29 } })).errors).toBeNull()
+    const ring = await saveTemplate(db, { shop: SHOP, productId: P1, fields: { border: 'ring' } })
+    expect(ring.errors.areaWmm).toMatch(/border/i)
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { areaWmm: 28.4, border: 'ring' } })).errors).toBeNull()
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { border: 'double' } })).errors.areaWmm).toBeTruthy()
+    expect((await saveTemplate(db, { shop: SHOP, productId: P1, fields: { areaWmm: 26.8, border: 'double' } })).errors).toBeNull()
+    // bar: the height overflows on its own field
+    const bar = { shape: 'bar', outerWmm: 40, outerHmm: 12, areaWmm: 30, areaHmm: 11, border: 'ring' }
+    const out = await saveTemplate(db, { shop: SHOP, productId: P2, fields: bar })
+    expect(out.errors.areaHmm).toMatch(/border/i)
+    expect(out.errors.areaWmm).toBeUndefined()
   })
 
   it('checks marks against the stored photo size and keeps that size with the mark', async () => {

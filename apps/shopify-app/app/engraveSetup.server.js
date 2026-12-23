@@ -56,7 +56,7 @@ const dataUrl = (jpeg) => `data:image/jpeg;base64,${Buffer.from(jpeg).toString('
 export async function previewTemplate({ template, readObject = getObjectBytes }) {
   if (!isSetupComplete(template)) throw tagged('NOT_COMPLETE', 'setup is not complete')
   const art = await buildFaceArt({ template, face: SAMPLE_FACE })
-  const svg = faceSvg({ template, designD: art.designD, mode: 'preview' })
+  const svg = faceSvg({ template, designPaths: art.designPaths, mode: 'preview' })
   const [model, closeup] = await Promise.all([readObject(template.modelPhotoRef), readObject(template.closeupPhotoRef)])
   if (!model || !closeup) throw tagged('PHOTO_MISSING', 'a template photo is missing from storage')
   const [onModel, closeUp] = await Promise.all([

@@ -1,6 +1,6 @@
 import { PDFDocument, PDFName, PDFOperator, PDFOperatorNames, PDFString, StandardFonts, rgb } from 'pdf-lib'
 import { tagged } from './errors.server.js'
-import { GUIDE_LAYER_NAME, mapPath } from './engraveFace.server.js'
+import { GUIDE_LAYER_NAME, mapPath, quadsToCubics } from './engraveFace.server.js'
 
 /**
  * Custom engraving production files: the face SVGs from engraveFace as
@@ -44,6 +44,7 @@ function parseColor(c) {
  * Read a face SVG made by engraveFace.faceSvg (not arbitrary SVG): its mm
  * viewBox and the paths of its `design` and `guide` groups, with group
  * transforms applied to the coordinates and paint inherited from the group.
+ * Each <path> stays its own PDF path (one fill per glyph: see engraveFace).
  */
 function parseFaceSvg(svg) {
   const root = String(svg ?? '').match(/<svg\b[^>]*>/)?.[0] ?? ''
@@ -61,7 +62,8 @@ function parseFaceSvg(svg) {
     groups[id] = [...m[2].matchAll(/<path\b([^>]*?)\/?>/g)].map((p) => {
       const d = attr(p[1], 'd') ?? ''
       return {
-        d: map ? mapPath(d, map) : mapPath(d, (x, y) => [x, y]),
+        // Quadratics as exact cubics: pdf-lib would draw Q as a bent `v` curve.
+        d: quadsToCubics(map ? mapPath(d, map) : d),
         fill: parseColor(attr(p[1], 'fill') ?? inherit.fill),
         stroke: parseColor(attr(p[1], 'stroke') ?? inherit.stroke),
         width: Number(attr(p[1], 'stroke-width') ?? inherit.width ?? 0.1),

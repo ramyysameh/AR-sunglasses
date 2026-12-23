@@ -411,6 +411,9 @@ export async function shapeLine(text, style, sizeMm) {
  * Lay 1–2 (or more) lines as a block centred in an area, at the largest size
  * (≤ maxSizeMm) whose ink fits. Each line is centred on its own ink; lines are
  * stacked ink-to-ink with a 0.25 em gap. Coordinates: area-local, mm, y down.
+ * Returns { d, paths, sizeMm }: `paths` holds one outline per inked glyph (so
+ * each can be its own SVG/PDF path: CorelDRAW and laser front-ends fill a
+ * combined curve even-odd, which would hollow overlapping glyphs); d = paths joined.
  * Throws { code: 'TEXT_TOO_LONG' } if it only fits below minSizeMm.
  */
 export async function layoutTextBlock({ lines, style, areaWmm, areaHmm, maxSizeMm = 12, minSizeMm = 2.2 }) {
@@ -422,7 +425,7 @@ export async function layoutTextBlock({ lines, style, areaWmm, areaHmm, maxSizeM
     const box = inkBox(u.glyphs)
     if (boxOk(box)) shaped.push({ u, box })
   }
-  if (!shaped.length) return { d: '', sizeMm: 0 }
+  if (!shaped.length) return { d: '', paths: [], sizeMm: 0 }
 
   // Stack at 1 mm/em: baseline of each line so its ink top meets the cursor.
   let cursor = 0
@@ -439,13 +442,16 @@ export async function layoutTextBlock({ lines, style, areaWmm, areaHmm, maxSizeM
 
   const s = sizeMm
   const top = (areaHmm - blockH * s) / 2
-  let d = ''
+  const paths = []
   for (const l of shaped) {
     const left = (areaWmm - (l.box.maxX - l.box.minX) * s) / 2 - l.box.minX * s
     const by = top + l.baseline * s
-    for (const g of l.u.glyphs) d += pathOf(g.cmds, (x, y) => [left + (g.x + x) * s, by + (g.y - y) * s])
+    for (const g of l.u.glyphs) {
+      const p = pathOf(g.cmds, (x, y) => [left + (g.x + x) * s, by + (g.y - y) * s])
+      if (p) paths.push(p)
+    }
   }
-  return { d, sizeMm }
+  return { d: paths.join(''), paths, sizeMm }
 }
 
 /**
@@ -462,6 +468,7 @@ export async function layoutTextBlock({ lines, style, areaWmm, areaHmm, maxSizeM
  * on screen in visual order (so Arabic reads right-to-left as usual). Used when
  * a hang hole sits at 12 o'clock.
  *
+ * Returns { d, paths, glyphs }: paths = one outline per inked glyph, d = them joined.
  * glyphs[]: { gid, cluster, angleDeg, xMm, yMm }: angleDeg is the arc angle from
  * the line's centre, positive toward the reader's right; (xMm, yMm) is the
  * cluster's anchor point on the circle.
@@ -489,7 +496,7 @@ export async function layoutRimText({ text, style, radiusMm, sizeMm, position = 
     if (!byCluster.has(g.cluster)) byCluster.set(g.cluster, [])
     byCluster.get(g.cluster).push(g)
   }
-  let d = ''
+  const paths = []
   const placed = []
   for (const [cluster, gs] of byCluster) {
     const box = inkBox(gs)
@@ -504,15 +511,16 @@ export async function layoutRimText({ text, style, radiusMm, sizeMm, position = 
     const py = bottom ? R * cos : -R * cos
     const k = bottom ? -1 : 1
     for (const g of gs) {
-      d += pathOf(g.cmds, (x, y) => {
+      const p = pathOf(g.cmds, (x, y) => {
         const lx = (g.x + x) * s - cx
         const ly = (g.y - y) * s
         return [px + lx * cos - k * ly * sin, py + k * lx * sin + ly * cos]
       })
+      if (p) paths.push(p)
       placed.push({ gid: g.gid, cluster, angleDeg: (theta * 180) / Math.PI, xMm: px, yMm: py })
     }
   }
-  return { d, glyphs: placed }
+  return { d: paths.join(''), paths, glyphs: placed }
 }
 
 /** Two lines broken at the space nearest the middle; a single word stays one line. */

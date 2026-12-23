@@ -11,8 +11,11 @@ import { layoutTextBlock, layoutRimText, splitTwoLines } from './engraveText.ser
  *
  * Every design path is filled black with the nonzero rule (what overlapping
  * TrueType glyphs need; traced photo art is reoriented to match, see
- * orientForNonzero; the PDF's `f` operator is nonzero too). The preview SVG and
- * the workshop file SVG carry byte-identical design paths; only the guide layer
+ * orientForNonzero; the PDF's `f` operator is nonzero too). Each glyph and the
+ * photo art are written as separate <path>s: CorelDRAW and common laser
+ * front-ends fill a combined curve even-odd, which would hollow the overlaps at
+ * Arabic joins, but separate paths only ever add up. The preview SVG and the
+ * workshop file SVG carry byte-identical design paths; only the guide layer
  * (piece outline + hang hole) and the mirror transform differ, so what the
  * shopper approved is what the laser engraves.
  */
@@ -86,6 +89,33 @@ export function mapPath(d, fn) {
   let out = ''
   walkPath(d, (cmd, pts) => {
     out += cmd + pts.map(([x, y]) => fn(x, y).map(num).join(' ')).join(' ')
+  })
+  return out
+}
+
+/**
+ * The same path with every quadratic segment written as the identical cubic
+ * (control points 2/3 of the way to the quadratic's). pdf-lib's drawSvgPath
+ * turns Q into PDF `v`, whose first control point is the current point, which
+ * bends the curve: TrueType glyphs are all quadratics.
+ */
+export function quadsToCubics(d) {
+  let out = ''
+  let cur = [0, 0]
+  let start = [0, 0]
+  const pt = ([x, y]) => `${num(x)} ${num(y)}`
+  walkPath(d, (cmd, p) => {
+    if (cmd === 'Q') {
+      const [c, e] = p
+      const c1 = [cur[0] + (2 / 3) * (c[0] - cur[0]), cur[1] + (2 / 3) * (c[1] - cur[1])]
+      const c2 = [e[0] + (2 / 3) * (c[0] - e[0]), e[1] + (2 / 3) * (c[1] - e[1])]
+      out += `C${pt(c1)} ${pt(c2)} ${pt(e)}`
+    } else {
+      out += cmd + p.map(pt).join(' ')
+    }
+    if (cmd === 'M') cur = start = p[0]
+    else if (cmd === 'Z') cur = start
+    else cur = p[p.length - 1]
   })
   return out
 }
@@ -265,14 +295,17 @@ function geometry(t) {
 
 /* ------------------------------------------------------------------- text */
 
+const mapAll = (paths, fn) => paths.map((d) => mapPath(d, fn))
+
 // Shape lines (and an optional 60 % date line) at UNIT_MM per em, stacked and
-// moved so the ink box starts at (0, 0). Returns { d, w, h } in unit mm.
+// moved so the ink box starts at (0, 0). Returns { paths, w, h } in unit mm,
+// one path per glyph.
 async function unitBlock(lines, style, dateLine) {
   const BIG = 1e5
   const main = await layoutTextBlock({ lines, style, areaWmm: BIG, areaHmm: BIG, maxSizeMm: UNIT_MM, minSizeMm: 0 })
   const mb = bbox(main.d)
   if (!mb) return null
-  let d = mapPath(main.d, (x, y) => [x - mb.minX, y - mb.minY])
+  let paths = mapAll(main.paths, (x, y) => [x - mb.minX, y - mb.minY])
   let w = mb.maxX - mb.minX
   let h = mb.maxY - mb.minY
   if (dateLine) {
@@ -289,13 +322,13 @@ async function unitBlock(lines, style, dateLine) {
       const dw = db.maxX - db.minX
       const top = h + LINE_GAP_EM * UNIT_MM
       const W = Math.max(w, dw)
-      d = mapPath(d, (x, y) => [x + (W - w) / 2, y])
-      d += mapPath(date.d, (x, y) => [x - db.minX + (W - dw) / 2, y - db.minY + top])
+      paths = mapAll(paths, (x, y) => [x + (W - w) / 2, y])
+      paths.push(...mapAll(date.paths, (x, y) => [x - db.minX + (W - dw) / 2, y - db.minY + top]))
       w = W
       h = top + (db.maxY - db.minY)
     }
   }
-  return { d, w, h }
+  return { paths, w, h }
 }
 
 // Largest box of the block's aspect ratio that fits the engraving area: a
@@ -328,12 +361,17 @@ async function textArt(g, face) {
   if (!best) throw tagged('TEXT_EMPTY', 'engraving text has no visible characters')
   const sizeMm = best.scale * UNIT_MM
   if (sizeMm < TEXT_MIN_MM) throw tagged('TEXT_TOO_LONG', 'engraving text does not fit the area')
+  // The date line is engraved at 60 % of the name: it has to clear the minimum too.
+  if (dateLine && sizeMm * DATE_RATIO < TEXT_MIN_MM - 1e-9) {
+    throw tagged('TEXT_TOO_LONG', 'the date line would be engraved too small to read')
+  }
 
   const { u, scale } = best
   const left = g.cx - (u.w * scale) / 2
   const top = g.cy - (u.h * scale) / 2
+  const designPaths = mapAll(u.paths, (x, y) => [left + x * scale, top + y * scale])
   return {
-    designD: mapPath(u.d, (x, y) => [left + x * scale, top + y * scale]),
+    designPaths,
     layout: { sizeMm, dateSizeMm: dateLine ? sizeMm * DATE_RATIO : undefined },
   }
 }
@@ -372,8 +410,10 @@ export async function layoutRim({ template, rimText, rimStyle }) {
   if (ext.max > limit + 1e-3) throw tagged('BAD_TEMPLATE', 'rim text cannot fit inside the engraving area')
   const photoRadiusMm = Math.min(g.r - f * RIM_INNER_EM, ext.min - RIM_PHOTO_GAP_MM)
   if (!(photoRadiusMm > 0)) throw tagged('BAD_TEMPLATE', 'rim font is too large for this piece')
+  const paths = mapAll(lay.paths, (x, y) => [g.cx + x, g.cy + y])
   return {
-    d: mapPath(lay.d, (x, y) => [g.cx + x, g.cy + y]),
+    d: paths.join(''),
+    paths,
     position,
     baselineMm: baseline,
     outerInkMm: ext.max,
@@ -436,19 +476,19 @@ async function photoArt(g, template, face, traced) {
   const rimText = String(face.rimText ?? '').trim()
   if (rimText && !g.round) throw tagged('RIM_NOT_SUPPORTED', 'rim text needs a round piece')
   if (!traced?.d) throw tagged('PHOTO_MISSING', 'photo face has no traced art')
-  let designD = ''
+  let rimPaths = []
   let photoRadiusMm = g.round ? g.r : undefined
   let rimBaselineMm
   if (rimText) {
     const rim = await layoutRim({ template, rimText, rimStyle: face.rimStyle })
-    designD += rim.d
+    rimPaths = rim.paths
     photoRadiusMm = rim.photoRadiusMm
     rimBaselineMm = rim.baselineMm
   }
   const art = clearOfHole(template, g, fitArt(g, traced, photoRadiusMm), photoRadiusMm)
-  designD = art.d + designD
   if (photoRadiusMm !== undefined) photoRadiusMm *= art.k
-  return { designD, layout: { photoRadiusMm, rimBaselineMm, artScale: art.k } }
+  // The traced art is one path (its contours never cross: orientForNonzero), each rim glyph its own.
+  return { designPaths: [art.d, ...rimPaths], layout: { photoRadiusMm, rimBaselineMm, artScale: art.k } }
 }
 
 /* ------------------------------------------------------------- public API */
@@ -457,14 +497,16 @@ async function photoArt(g, template, face, traced) {
  * One face's design paths in mm, piece coordinates.
  * face: { kind: 'blank' } | { kind: 'text', text, style, dateLine? }
  *     | { kind: 'photo', photoKind, rimText?, rimStyle? } (with `traced` = traceToPaths output)
- * Returns { designD, layout } (layout: sizes/radii used, for diagnostics).
+ * Returns { designPaths, designD, layout }: designPaths = one path per glyph
+ * (and one for the photo art), for faceSvg; designD = them joined; layout:
+ * sizes/radii used, for diagnostics.
  */
 export async function buildFaceArt({ template, face, traced }) {
   const g = geometry(template)
   let art
   switch (face?.kind) {
     case 'blank':
-      return { designD: '', layout: {} }
+      return { designPaths: [], designD: '', layout: {} }
     case 'text':
       art = await textArt(g, face)
       break
@@ -474,8 +516,9 @@ export async function buildFaceArt({ template, face, traced }) {
     default:
       throw tagged('BAD_FACE', `unknown face kind: ${face?.kind}`)
   }
-  checkHole(template, g, art.designD)
-  return art
+  const designD = art.designPaths.join('')
+  checkHole(template, g, designD)
+  return { designPaths: art.designPaths, designD, layout: art.layout }
 }
 
 const HOLE_CLEARANCE_MM = 0.5
@@ -516,8 +559,26 @@ function holeCollides(template, g, designD) {
   return winding !== 0
 }
 
+// Border rings are stroked, not filled: only their stroke band (centre line ±
+// half the stroke) must stay clear of the hole, the disc they enclose need not.
+function borderCollides(template, g) {
+  if (!hasHole(template)) return false
+  const h = [g.cx, template.holeOffsetMm]
+  const limit = template.holeDmm / 2 + HOLE_CLEARANCE_MM + BORDER_STROKE_MM / 2
+  for (const d of borderPaths(template, g)) {
+    const poly = pathPoints(d)
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      if (segmentDistance(h, poly[j], poly[i]) < limit) return true
+    }
+  }
+  return false
+}
+
+// Defence in depth: template validation keeps the hole clear of the area and
+// its border, so this only fires on a template saved before those checks.
 function checkHole(template, g, designD) {
   if (holeCollides(template, g, designD)) throw tagged('HOLE_COLLISION', 'the design reaches the hang hole')
+  if (borderCollides(template, g)) throw tagged('HOLE_COLLISION', 'the border reaches the hang hole')
 }
 
 function borderPaths(t, g) {
@@ -539,17 +600,19 @@ function guidePaths(t, g) {
  * The face as a real-size SVG (viewBox in mm). mode 'file' (for the workshop,
  * opened in CorelDRAW) adds the red hairline guide layer when includeOutline is
  * set and mirrors the whole drawing when mirror is set; mode 'preview' does
- * neither. The design group is identical in both.
+ * neither. The design group is identical in both. Pass designPaths (one
+ * <path> each, from buildFaceArt) or a single designD.
  */
-export function faceSvg({ template, designD, mode }) {
+export function faceSvg({ template, designPaths, designD, mode }) {
   if (mode !== 'file' && mode !== 'preview') throw tagged('BAD_MODE', `unknown face svg mode: ${mode}`)
   const g = geometry(template)
   const W = num(template.outerWmm)
   const H = num(template.outerHmm)
   const file = mode === 'file'
   const tf = file && template.mirror ? ` transform="matrix(-1 0 0 1 ${W} 0)"` : ''
+  const paths = (designPaths ?? [designD]).filter(Boolean)
   const design = [
-    designD ? `<path d="${designD}"/>` : '',
+    ...paths.map((d) => `<path d="${d}"/>`),
     ...borderPaths(template, g).map((d) => `<path d="${d}" fill="none" stroke="#000" stroke-width="${num(BORDER_STROKE_MM)}"/>`),
   ].join('')
   let guide = ''

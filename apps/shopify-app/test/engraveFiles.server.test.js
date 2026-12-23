@@ -9,8 +9,8 @@ const circle30 = (over = {}) => ({
   shape: 'circle',
   outerWmm: 30,
   outerHmm: 30,
-  areaWmm: 26,
-  areaHmm: 26,
+  areaWmm: 20, // clear of the hole with its ring (template validation's rule)
+  areaHmm: 20,
   holeDmm: 2,
   holeOffsetMm: 2.5,
   border: 'ring',
@@ -22,8 +22,8 @@ const circle30 = (over = {}) => ({
 })
 
 async function fileSvg(template, face = { kind: 'text', text: 'أحمد', style: 'ruqaa' }) {
-  const { designD } = await buildFaceArt({ template, face })
-  return faceSvg({ template, designD, mode: 'file' })
+  const { designPaths } = await buildFaceArt({ template, face })
+  return faceSvg({ template, designPaths, mode: 'file' })
 }
 
 async function pageContent(pdf) {
@@ -91,6 +91,27 @@ describe('svgToPdf', () => {
     const plain = await pageContent(await svgToPdf(await fileSvg(circle30({ border: 'none', includeOutline: false }))))
     const mirrored = await pageContent(await svgToPdf(await fileSvg(circle30({ border: 'none', includeOutline: false, mirror: true }))))
     expect(mirrored.text).not.toBe(plain.text)
+  })
+
+  it('draws quadratic curves exactly (as cubics), not as pdf-lib’s `v` approximation', async () => {
+    // pdf-lib turns SVG Q into `v`, whose first control point is the current point: the
+    // curve's middle comes out wrong. Q (0,0)(10,20)(20,0) is the cubic (6.667,13.333)(13.333,13.333).
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20">' +
+      '<g id="design" fill="#000" fill-rule="nonzero" stroke="none"><path d="M0 0Q10 20 20 0Z"/></g></svg>'
+    const { text } = await pageContent(await svgToPdf(svg))
+    expect(text).not.toMatch(/(^|\s)v(\s|$)/)
+    expect(text).toMatch(/6\.66\d*\s+13\.33\d*\s+13\.33\d*\s+13\.33\d*\s+20\s+0\s+c/)
+    // the glyph outlines of a real text face keep working
+    const { text: real } = await pageContent(await svgToPdf(await fileSvg(circle30(), { kind: 'text', text: 'أحمد', style: 'naskh' })))
+    expect(real).not.toMatch(/(^|\s)v(\s|$)/)
+  })
+
+  it('writes each glyph as its own filled path', async () => {
+    const svg = await fileSvg(circle30({ border: 'none' }), { kind: 'text', text: 'AB', style: 'latin' })
+    const { text } = await pageContent(await svgToPdf(svg))
+    // one fill operator per glyph (the guide is stroked)
+    expect(text.match(/(^|\s)f(\s|$)/gm)?.length).toBeGreaterThanOrEqual(2)
   })
 
   it('rejects SVG it did not make', async () => {

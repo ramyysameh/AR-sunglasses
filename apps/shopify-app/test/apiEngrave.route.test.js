@@ -108,11 +108,12 @@ vi.mock('../app/engraveFace.server.js', () => ({
   },
   buildFaceArt: async ({ face, traced }) => {
     if (h.faceErrors[face.kind]) throw h.faceErrors[face.kind]
-    if (face.kind === 'blank') return { designD: '', layout: {} }
+    if (face.kind === 'blank') return { designPaths: [], designD: '', layout: {} }
     if (face.kind === 'photo' && !traced) throw new Error('photo face built without traced art')
-    return { designD: `D-${face.kind}-${face.text ?? face.photoKind}`, layout: {} }
+    const d = `D-${face.kind}-${face.text ?? face.photoKind}`
+    return { designPaths: [d], designD: d, layout: {} }
   },
-  faceSvg: ({ template, designD, mode }) => `<svg mode="${mode}" border="${template.border}">${designD}</svg>`,
+  faceSvg: ({ template, designPaths, mode }) => `<svg mode="${mode}" border="${template.border}">${designPaths.join('')}</svg>`,
 }))
 vi.mock('../app/engraveFiles.server.js', () => ({
   svgToPdf: async (svg) => Buffer.from(`pdf:${svg}`),
