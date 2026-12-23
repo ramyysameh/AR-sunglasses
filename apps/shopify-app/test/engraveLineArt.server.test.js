@@ -49,6 +49,20 @@ describe('toBitmap', () => {
   })
 })
 
+describe('blank / garbage line art', () => {
+  it('toBitmap tags undecodable output AI_FAILED', async () => {
+    await expect(toBitmap(Buffer.from('garbage'))).rejects.toMatchObject({ code: 'AI_FAILED' })
+  })
+  it('toBitmap tags an all-white image EMPTY_LINE_ART', async () => {
+    const white = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#fff' } }).png().toBuffer()
+    await expect(toBitmap(white)).rejects.toMatchObject({ code: 'EMPTY_LINE_ART' })
+  })
+  it('traceToPaths tags a blank bitmap EMPTY_LINE_ART', async () => {
+    const white = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#fff' } }).png().toBuffer()
+    await expect(traceToPaths(white)).rejects.toMatchObject({ code: 'EMPTY_LINE_ART' })
+  })
+})
+
 describe('traceToPaths', () => {
   it('returns a square viewBox and clean path data', async () => {
     const { d, viewBox } = await traceToPaths(await toBitmap(fx('lineart-grey.png')))
@@ -76,7 +90,7 @@ describe('renderLineArt', () => {
     expect(args.model).toBe(PHOTO_MODEL)
     expect(args.prompt).toBe(LINE_ART_PROMPTS[kind])
     expect(args.size).toBe('1024x1024')
-    expect(args.background).toBe('white')
+    expect(args.background).toBe('opaque')
     expect(onUsage).toHaveBeenCalledWith({ input_tokens: 5, output_tokens: 7 }, PHOTO_MODEL)
     expect(out.toString()).toBe('PNGBYTES')
   })
@@ -85,6 +99,11 @@ describe('renderLineArt', () => {
     expect(LINE_ART_PROMPTS.person).not.toBe(LINE_ART_PROMPTS.logo)
     fakeClient()
     await expect(renderLineArt({ photo: fx('tiny.png'), kind: 'dog' })).rejects.toBeTruthy()
+  })
+
+  it('tags content-policy refusals PHOTO_REFUSED', async () => {
+    setPhotoClient({ images: { edit: async () => { throw Object.assign(new Error('rejected by safety system'), { status: 400 }) } } })
+    await expect(renderLineArt({ photo: fx('tiny.png'), kind: 'person' })).rejects.toMatchObject({ code: 'PHOTO_REFUSED' })
   })
 
   it('tags OpenAI failures AI_FAILED', async () => {

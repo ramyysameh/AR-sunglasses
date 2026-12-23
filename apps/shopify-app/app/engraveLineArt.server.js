@@ -2,7 +2,7 @@ import sharp from 'sharp'
 import potrace from 'potrace'
 import { toFile } from 'openai'
 import { tagged } from './errors.server.js'
-import { getClient, PHOTO_MODEL, sniffImageType } from './photoTryon.server.js'
+import { getClient, isRefusal, PHOTO_MODEL, sniffImageType } from './photoTryon.server.js'
 
 /**
  * Custom engraving: a shopper's photo -> engraving line art -> 1-bit bitmap ->
@@ -60,11 +60,12 @@ export async function renderLineArt({ photo, kind, onUsage }) {
       prompt,
       size: '1024x1024',
       quality: 'medium',
-      background: 'white',
+      background: 'opaque',
       output_format: 'png',
       n: 1,
     })
   } catch (error) {
+    if (isRefusal(error)) throw tagged('PHOTO_REFUSED', error.message)
     throw tagged('AI_FAILED', error?.message ?? String(error))
   }
   if (onUsage && response?.usage) await onUsage(response.usage, PHOTO_MODEL)
@@ -78,19 +79,21 @@ export async function renderLineArt({ photo, kind, onUsage }) {
  * square (so the engraving area scales it without distortion).
  */
 export async function toBitmap(png, { threshold = 160 } = {}) {
-  const bw = await sharp(png)
-    .flatten({ background: '#ffffff' })
-    .greyscale()
-    .threshold(threshold)
-    .png()
-    .toBuffer()
-
-  let trimmed
+  let bw
   try {
-    trimmed = await sharp(bw).trim({ background: '#ffffff', threshold: 10 }).toBuffer({ resolveWithObject: true })
-  } catch {
-    throw tagged('EMPTY_LINE_ART', 'line art has no drawn pixels')
+    bw = await sharp(png)
+      .flatten({ background: '#ffffff' })
+      .greyscale()
+      .threshold(threshold)
+      .png()
+      .toBuffer()
+  } catch (error) {
+    throw tagged('AI_FAILED', `line art could not be decoded: ${error?.message ?? error}`)
   }
+
+  const { data: px } = await sharp(bw).raw().toBuffer({ resolveWithObject: true })
+  if (!px.includes(0)) throw tagged('EMPTY_LINE_ART', 'line art has no drawn pixels')
+  const trimmed = await sharp(bw).trim({ background: '#ffffff', threshold: 10 }).toBuffer({ resolveWithObject: true })
   const { width, height } = trimmed.info
   const side = Math.max(width, height)
   const margin = Math.max(2, Math.round(side * 0.02))

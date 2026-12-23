@@ -274,7 +274,7 @@ export async function productVersions(admin, productId, fetchImpl = fetch) {
 
 // OpenAI turns some photos down (no person, unsafe content). That's the
 // shopper's photo, not an outage, so it gets its own code and message.
-const isRefusal = (error) =>
+export const isRefusal = (error) =>
   error?.status === 400 && /safety|moderation|content policy|rejected/i.test(`${error?.code ?? ''} ${error?.message ?? ''}`)
 
 /**
