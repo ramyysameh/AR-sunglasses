@@ -95,6 +95,21 @@ describe('shapeLine', () => {
     expect(r.glyphs.every((g) => g.gid !== 0)).toBe(true)
   })
 
+  it('takes the base direction from the first strong letter (like dir="auto")', async () => {
+    // Latin first → LTR base: "Eng." on the left with its dot right after "g", Arabic on the right.
+    const ltr = await shapeLine('Eng. نادر', 'naskh', 5)
+    expect(xOfCluster(ltr, 0)).toBeLessThan(xOfCluster(ltr, 2)) // E left of g
+    expect(xOfCluster(ltr, 3)).toBeGreaterThan(xOfCluster(ltr, 2)) // dot after g
+    expect(xOfCluster(ltr, 3)).toBeLessThan(xOfCluster(ltr, 5)) // dot left of the Arabic word
+    expect(xOfCluster(ltr, 5)).toBeGreaterThan(xOfCluster(ltr, 8)) // نادر itself reads right-to-left
+    // Arabic first → RTL base: the Arabic word is rightmost, "Eng" to its left, and the
+    // trailing dot (neutral at the end) takes the RTL base, landing left of "Eng".
+    const rtl = await shapeLine('نادر Eng.', 'naskh', 5)
+    expect(xOfCluster(rtl, 0)).toBeGreaterThan(xOfCluster(rtl, 5)) // ن right of E
+    expect(xOfCluster(rtl, 5)).toBeLessThan(xOfCluster(rtl, 7)) // Eng still reads left-to-right
+    expect(xOfCluster(rtl, 8)).toBeLessThan(xOfCluster(rtl, 5)) // dot left of E
+  })
+
   it('falls back to an Arabic font when the Latin style lacks Arabic glyphs', async () => {
     const r = await shapeLine('أحمد', 'latin', 5)
     expect(r.d.length).toBeGreaterThan(0)

@@ -107,9 +107,10 @@ function bidiClass(ch) {
 /**
  * A reduced UAX #9 for one line with no explicit embeddings: weak types W1–W7
  * (marks, numbers and their separators), neutrals N1–N2, implicit levels and
- * L2 reordering. Paragraph direction: RTL if the line has any strong RTL letter
- * (controller ruling), otherwise LTR — note this differs from HTML dir="auto"
- * (first strong letter) for lines that START with Latin, e.g. 'Eng. نادر'.
+ * L2 reordering. Paragraph (base) direction comes from the first strong letter
+ * (UAX #9 P2/P3, the same as HTML dir="auto"): first Arabic letter → RTL, first
+ * Latin letter (or none) → LTR. So 'Eng. نادر' engraves as typed in a dir="auto"
+ * box, with the dot right after "Eng".
  *
  * Returns runs in visual (left-to-right) order: { start, end, rtl } over UTF-16
  * indices of `text`.
@@ -121,7 +122,7 @@ function bidiRuns(text) {
     chars.push({ i, len: ch.length, type: bidiClass(ch) })
     i += ch.length
   }
-  const rtlPara = chars.some((c) => c.type === 'R')
+  const rtlPara = chars.find((c) => c.type === 'L' || c.type === 'R')?.type === 'R'
   const base = rtlPara ? 'R' : 'L'
   const t = chars.map((c) => c.type)
   const n = t.length
