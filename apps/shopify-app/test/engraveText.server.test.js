@@ -110,6 +110,20 @@ describe('shapeLine', () => {
     expect(xOfCluster(rtl, 8)).toBeLessThan(xOfCluster(rtl, 5)) // dot left of E
   })
 
+  it('keeps a leading number whole in an Arabic line (W2: line start is not Arabic)', async () => {
+    // RTL base (first letter Arabic); the date comes first logically, so it sits on the right,
+    // and reads 2007-4-26 left to right as a dir="auto" box shows it.
+    const date = await shapeLine('2007-4-26 أحمد', 'naskh', 5)
+    const xs = [0, 3, 4, 5, 6, 7, 8].map((i) => xOfCluster(date, i)) // 2 7 - 4 - 2 6
+    for (let k = 1; k < xs.length; k++) expect(xs[k]).toBeGreaterThan(xs[k - 1])
+    expect(xOfCluster(date, 10)).toBeLessThan(xs[0]) // the name is left of the number
+    // '%' stays attached after the number: browser shows خصم 50%
+    const pct = await shapeLine('50% خصم', 'naskh', 5)
+    expect(xOfCluster(pct, 0)).toBeLessThan(xOfCluster(pct, 1))
+    expect(xOfCluster(pct, 1)).toBeLessThan(xOfCluster(pct, 2))
+    expect(xOfCluster(pct, 4)).toBeLessThan(xOfCluster(pct, 0)) // Arabic word left of the number
+  })
+
   it('falls back to an Arabic font when the Latin style lacks Arabic glyphs', async () => {
     const r = await shapeLine('أحمد', 'latin', 5)
     expect(r.d.length).toBeGreaterThan(0)

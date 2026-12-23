@@ -130,7 +130,8 @@ function bidiRuns(text) {
   // W1: marks take the type of what they sit on.
   for (let k = 0; k < n; k++) if (t[k] === 'NSM') t[k] = k > 0 ? t[k - 1] : base === 'R' ? 'R' : 'L'
   // W2: European digits after Arabic letters are Arabic numbers (only the strong context matters).
-  let lastStrong = base
+  // The line start (sos) is never Arabic, so digits before the first letter stay European.
+  let lastStrong = 'sos'
   for (let k = 0; k < n; k++) {
     if (t[k] === 'L' || t[k] === 'R') lastStrong = t[k]
     else if (t[k] === 'EN' && lastStrong === 'R') t[k] = 'AN'
