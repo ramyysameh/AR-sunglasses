@@ -245,7 +245,12 @@
       <span>{{ 'engrave.open' | t }}</span>
     </button>
 
-    <dialog id="{{ engrave_dialog_id }}" class="ar-tryon__dialog" aria-label="{{ 'engrave.dialog_label' | t | escape }}">
+    {% comment %}
+      data-ar-keep-frame: closing must not reset the designer (the close
+      handler below swaps iframes only to stop the camera, which the designer
+      never uses); a paid 20-30 s preview would otherwise be lost on Esc.
+    {% endcomment %}
+    <dialog id="{{ engrave_dialog_id }}" class="ar-tryon__dialog" data-ar-keep-frame aria-label="{{ 'engrave.dialog_label' | t | escape }}">
       <button class="ar-tryon__close" type="button" aria-label="{{ 'engrave.close' | t | escape }}" commandfor="{{ engrave_dialog_id }}" command="close">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m18 6-12 12M6 6l12 12"></path>
@@ -429,6 +434,8 @@
       document.addEventListener('close', (event) => {
         const dialog = event.target
         if (!(dialog instanceof HTMLDialogElement) || !dialog.classList.contains('ar-tryon__dialog')) return
+        // The engraving designer has no camera; keeping it keeps the shopper's preview.
+        if (dialog.hasAttribute('data-ar-keep-frame')) return
         const frame = dialog.querySelector('.ar-tryon__frame')
         if (frame) frame.replaceWith(frame.cloneNode(false))
       }, true)

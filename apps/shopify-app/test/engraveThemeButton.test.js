@@ -60,7 +60,10 @@ describe('tryon_core.liquid script: engraving', () => {
         <button class="ar-tryon__open ar-tryon__open--photo ar-tryon__open--engrave" type="button"
           commandfor="tryon-1-engrave" command="show-modal"
           data-ar-engrave-variants="11,12" data-ar-engrave-origin="${APP}" data-ar-engrave-shop="${SHOP}">See your design</button>
-        <dialog id="tryon-1-engrave" class="ar-tryon__dialog">
+        <dialog id="tryon-1" class="ar-tryon__dialog">
+          <iframe class="ar-tryon__frame" src="${APP}/tryon/index.html?shop=${SHOP}" allow="camera" loading="lazy"></iframe>
+        </dialog>
+        <dialog id="tryon-1-engrave" class="ar-tryon__dialog" data-ar-keep-frame>
           <iframe class="ar-tryon__frame" src="${APP}/engrave/index.html?shop=${SHOP}&amp;productId=gid%3A%2F%2Fshopify%2FProduct%2F1&amp;variantId=gid%3A%2F%2Fshopify%2FProductVariant%2F11&amp;lang=ar" loading="lazy"></iframe>
         </dialog>
       </div>`
@@ -93,9 +96,37 @@ describe('tryon_core.liquid script: engraving', () => {
   it('points the designer at the variant selected in the product form when opened', () => {
     render()
     document.querySelector('.ar-tryon__open--engrave').click()
-    const src = new URL(document.querySelector('.ar-tryon__frame').getAttribute('src'))
+    const src = new URL(document.querySelector('#tryon-1-engrave .ar-tryon__frame').getAttribute('src'))
     expect(src.searchParams.get('variantId')).toBe('gid://shopify/ProductVariant/12')
     expect(src.searchParams.get('lang')).toBe('ar')
     expect(src.searchParams.get('shop')).toBe(SHOP)
+  })
+
+  it('closing the engraving dialog keeps the same designer iframe (and its preview)', () => {
+    render()
+    const dialog = document.getElementById('tryon-1-engrave')
+    const frame = dialog.querySelector('.ar-tryon__frame')
+    const src = frame.getAttribute('src')
+    dialog.dispatchEvent(new Event('close'))
+    expect(dialog.querySelector('.ar-tryon__frame')).toBe(frame)
+    expect(dialog.querySelector('.ar-tryon__frame').getAttribute('src')).toBe(src)
+  })
+
+  it('closing the live try-on dialog still swaps its iframe (stops the camera)', () => {
+    render()
+    const dialog = document.getElementById('tryon-1')
+    const frame = dialog.querySelector('.ar-tryon__frame')
+    dialog.dispatchEvent(new Event('close'))
+    const fresh = dialog.querySelector('.ar-tryon__frame')
+    expect(fresh).not.toBe(frame)
+    expect(fresh.getAttribute('src')).toBe(frame.getAttribute('src'))
+  })
+
+  it('the engraving dialog in the snippet carries data-ar-keep-frame; the camera dialogs do not', () => {
+    const dialogs = liquid.match(/<dialog [^>]*>/g)
+    const engrave = dialogs.filter((d) => d.includes('engrave_dialog_id'))
+    expect(engrave).toHaveLength(1)
+    expect(engrave[0]).toContain('data-ar-keep-frame')
+    for (const d of dialogs.filter((d) => !d.includes('engrave_dialog_id'))) expect(d).not.toContain('data-ar-keep-frame')
   })
 })
