@@ -20,7 +20,7 @@
 - Files: real size in mm; design paths black `#000`; piece outline + hang hole only on layer id `guide` named `GUIDE - do not engrave`, stroke `#FF0000`, hairline = template `hairlineMm`; omitted when `includeOutline` is false; whole drawing mirrored horizontally when `mirror` is true (files only, never previews).
 - Line item properties exactly: `Design` = design code, `Design files` = `https://ar-sunglasses-tryon.vercel.app/d/<token>`, `_design_id` = design id.
 - Design code format `LU-` + 5 chars from `23456789ABCDEFGHJKMNPQRSTUVWXYZ`; token = 32 hex chars (128-bit, `crypto.randomBytes(16)`).
-- Default fonts bundled (OFL, embeddable): Aref Ruqaa (`ruqaa`), Amiri (`naskh`), Reem Kufi (`kufi`), and a Latin display face Oswald (`latin`). Shop-uploaded fonts come later; not in this plan.
+- Default fonts bundled (OFL, embeddable): Aref Ruqaa (`ruqaa`), Amiri (`naskh`), Reem Kufi (`kufi`), and a Latin display face Oswald (`latin`). **Deviation from spec §10:** shop-uploaded fonts and border SVGs are deferred to a follow-up; this plan ships the four bundled fonts and built-in `none|ring|double` borders.
 - Rim text only on `shape: 'circle'` templates; rim font size fixed per template (`rimFontMm`), minimum legible 2.2 mm; too long → error `RIM_TOO_LONG`, never auto-shrink below the minimum.
 - Shopper UI copy in Arabic and English (`lang` from the storefront `request.locale` passed in the iframe URL).
 - Admin UI: React 18 + Polaris `s-*` — use `onInput`/`onClick` or `ref`+`addEventListener`, never `onChange` on `s-*` elements (see `useModalEvents` in `app.models.jsx`).
@@ -58,7 +58,8 @@
 | `app/routes/app.designs.jsx` | admin: Custom designs list |
 | `app/components/EngravingCard.jsx` | Workspace card |
 | `public/engrave/index.html` | shopper designer iframe page |
-| `public/engrave/fonts/*.ttf` | bundled OFL fonts (served to the page for live text preview is NOT needed; server-only use) — place under `app/engrave-fonts/` instead, see Task 2 |
+| `app/engrave-fonts/*.ttf` | bundled OFL fonts, server-only |
+| `public/engrave/engrave-cart.js` | cart-add helper loaded by the theme snippet (storefront origin) |
 | `extensions/tryon-button/snippets/tryon_core.liquid` | button + `postMessage` → `/cart/add.js` |
 | `prisma/schema.prisma`, `prisma/migrations/20261224000000_engraving/` | `EngraveTemplate`, `EngraveDesign`, `EngraveAttempt` |
 
@@ -238,6 +239,7 @@
 - Produces: `POST /api/engrave` (`export const config = { maxDuration: 120 }`), CORS like `api.photo-tryon.jsx`.
   - `step=preview` multipart: `shop, productId, variantId, front (JSON Face), back (JSON Face), frontPhoto?, backPhoto?` → `200 { designId, token, code, variantId, previews: { model, front, back } /* presigned GET URLs */ }`. Error codes/status: `NOT_ENABLED 403`, `NOT_SET_UP 404`, `BAD_PHOTO 400`, `PHOTO_REFUSED 422`, `TEXT_TOO_LONG 422`, `RIM_TOO_LONG 422 (+maxChars)`, `RIM_NOT_SUPPORTED 422`, `BACK_UNAVAILABLE 409`, `LIMIT_CLIENT 429`, `LIMIT_SHOP 429`, `AI_FAILED 502`.
   - `step=cart` form: `shop, designId, token, variantId` → `200 { ok: true }` or `404`.
+  - `GET /api/engrave?shop&productId` (`loader`) → `200 { shape, hasBackOption, rimText: shape === 'circle', styles: FONT_STYLE_KEYS }`, `404 NOT_SET_UP` when the template is missing or disabled, `403 NOT_ENABLED` for other shops.
   - Both photo faces' line art rendered in parallel (`Promise.all`); attempts reserved before AI (`count` = number of photo faces), released on AI failure.
   - Product variants fetched via Admin GraphQL `product(id){ variants(first:100){ nodes{ id availableForSale selectedOptions{name value} } } }`.
 
@@ -248,6 +250,7 @@
   - Back engraved on a product without the option → 409 `BACK_UNAVAILABLE` and no AI call (checked before AI).
   - `frontPhoto` of 11 MB → 413 `BAD_PHOTO`.
   - `step=cart` with wrong token → 404; right token → 200 and `markInCart` called with the variantId.
+  - `GET` for a circle template → `rimText: true`; bar → `false`; disabled template → 404.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. **Step 4:** PASS.
 - [ ] **Step 5:** Commit `feat(engrave): storefront preview + cart API`.
 
@@ -282,7 +285,7 @@
 
 **Interfaces:**
 - Produces:
-  - `getTemplate(db, shop, productId)`, `saveTemplate(db, { shop, productId, fields })` (validates: sizes > 0, `areaWmm <= outerWmm`, `areaHmm <= outerHmm`, shape in enum; returns `{ errors }` keyed by field), `isSetupComplete(template): boolean`, `setTemplateEnabled(db, { shop, productId, enabled })` (refuses when not complete), `uploadTemplatePhoto({ shop, productId, which: 'model'|'closeup', bytes })` → S3 `engrave/<shop>/templates/<productId>/<which>.jpg` (normalised with `normalisePhoto`).
+  - `getTemplate(db, shop, productId)`, `saveTemplate(db, { shop, productId, fields })` (validates: sizes > 0, `areaWmm <= outerWmm`, `areaHmm <= outerHmm`, shape in enum; returns `{ errors }` keyed by field), `isSetupComplete(template): boolean`, `setTemplateEnabled({ db, admin, shop, productId, enabled })` (refuses when not complete; writes the app-owned product metafield `$app:tryon.engrave_on` = true/false **before** the DB row, same order as `setProductPhotoTryon`), `uploadTemplatePhoto({ shop, productId, which: 'model'|'closeup', bytes })` → S3 `engrave/<shop>/templates/<productId>/<which>.jpg` (normalised with `normalisePhoto`).
   - `loadEngravingPanel({ db, admin, shop }): Promise<{ products: Array<{ productId, title, image, setup: 'none'|'partial'|'complete', enabled }> }>`
   - `EllipseMarker({ imageUrl, value: Ellipse|null, onInput(Ellipse) })` — drag to move, corner handles for rx/ry, rotate handle; pure SVG overlay, no Polaris events.
   - Setup page sections: Piece (shape, sizes, hole, border, outline/mirror/hairline), Back engraving (option name + the two values, picked from the product's real options), Model photo + ellipse, Close-up photo + mark, Preview button (renders a sample text design through `faceSvg`+`renderCloseUp` server-side so the merchant can check placement), Enable switch.
@@ -290,6 +293,7 @@
 
 - [ ] **Step 1: Write failing tests**
   - `saveTemplate` with `areaWmm: 40, outerWmm: 30` → `errors.areaWmm`; valid → saved.
+  - `setTemplateEnabled(..., true)` on a complete template calls `metafieldsSet` with key `engrave_on`, value `"true"`, before updating the row.
   - `isSetupComplete` false until all of: template sizes, `modelPhotoRef`, `modelEllipse`, `closeupPhotoRef`, `closeupMark`; `setTemplateEnabled(..., true)` refuses with `{ code: 'NOT_COMPLETE' }` before that.
   - Card renders "Set up" / "Finish setup" / "On"/"Off" per product state; nothing renders when the shop isn't enabled.
   - `EllipseMarker`: dispatching pointer events on the move handle calls `onInput` with a changed `cx` (use `fireEvent.pointerDown/Move/Up`).
@@ -300,24 +304,26 @@
 ### Task 10: Shopper designer page and theme button
 
 **Files:**
-- Create: `public/engrave/index.html` (+ `public/engrave/engrave.js`, `public/engrave/engrave.css`)
+- Create: `public/engrave/index.html` (+ `public/engrave/engrave.js`, `public/engrave/engrave.css`, `public/engrave/engrave-cart.js`)
 - Modify: `extensions/tryon-button/snippets/tryon_core.liquid`, `extensions/tryon-button/locales/en.default.json` (+ `ar.json`)
-- Test: `test/engravePage.ui.test.js` (jsdom, loads `engrave.js`)
+- Test: `test/engravePage.ui.test.js` (jsdom, loads `engrave.js`), `test/engraveCart.test.js`
 
 **Interfaces:**
 - Consumes: `POST /api/engrave` (Task 7).
 - Produces:
   - iframe URL `{{ app_origin }}/engrave/index.html?shop=…&productId=<gid>&variantId=<gid>&lang=ar|en`.
   - Page → parent message `{ type: 'ar-engrave:add', designId, code, token, variantId, filesUrl }`; parent → page `{ type: 'ar-engrave:added', ok, error? }`.
-  - Liquid: `engrave_shops` list; "See your design" button only when the shop is listed **and** `product.metafields["$app:tryon"].engrave_on.value == true` (metafield written by `setTemplateEnabled` in Task 9 — add that write there); parent listener validates `event.origin === app_origin`, posts `/cart/add.js` with the three properties from Global Constraints, then calls `step=cart`, then `location.href = '/cart'`.
+  - Liquid: `engrave_shops` list; "See your design" button only when the shop is listed **and** `product.metafields["$app:tryon"].engrave_on.value == true` (written by Task 9). The snippet loads `{{ app_origin }}/engrave/engrave-cart.js` and calls `window.ArEngrave.listen(appOrigin)`.
+  - `engrave-cart.js` exports (UMD on `window.ArEngrave`, plus `module.exports` for tests): `buildCartAdd({ variantId, code, token, designId, appOrigin }) → { items: [{ id: <numeric variant id>, quantity: 1, properties: { Design, 'Design files', _design_id } }] }` and `listen(appOrigin, { fetchImpl = fetch, go = (u) => location.assign(u) })` — ignores messages whose `event.origin !== appOrigin` or `type !== 'ar-engrave:add'`; POSTs `/cart/add.js`, then `step=cart` to the API, then `go('/cart')`; on failure posts `ar-engrave:added {ok:false}` back to the iframe.
   - Page UI per the spec sketch: per face Photo/logo | Name/phrase (| Blank for back), person/logo toggle for photos, style select (`ruqaa|naskh|kufi|latin`), optional date line, optional rim text (round templates only); "Show me" → progress → [On model][Front][Back] switch → "Change design" / "Add to cart — <price>".
 
 - [ ] **Step 1: Write failing tests**
   - Back set to Blank hides back inputs; submitting builds `back: {kind:'blank'}`.
-  - Rim text input hidden when the config says `shape !== 'circle'` (page fetches nothing extra: shape comes back in a `GET /api/engrave?shop&productId` config call — add `loader` in Task 7's route returning `{ shape, hasBackOption, styles }`, 404 when not set up).
+  - Rim text input hidden when the Task 7 `GET` config says `rimText: false`; back "Photo/Name" choices hidden when `hasBackOption: false`.
   - Error `RIM_TOO_LONG` shows the localised message including `maxChars`.
   - "Add to cart" posts exactly one `ar-engrave:add` message with the response's `designId`, `code`, `token`, `variantId`.
-  - The Liquid listener ignores messages from other origins (unit-test the extracted listener function `handleEngraveMessage(event, appOrigin, fetchImpl)` by moving it into the snippet's inline script as a named function and loading that function in the test via the same extraction approach used for existing snippet tests, if any; otherwise test it in `engrave.js` as `buildCartAdd({ variantId, code, token, designId, appOrigin })` and keep the Liquid side a thin wrapper).
+  - `buildCartAdd({ variantId:'gid://shopify/ProductVariant/42', code:'LU-7K3Q9', token:'ab…', designId:'d1', appOrigin:'https://ar-sunglasses-tryon.vercel.app' })` → `items[0].id === 42`, properties exactly `Design: 'LU-7K3Q9'`, `'Design files': 'https://ar-sunglasses-tryon.vercel.app/d/ab…'`, `_design_id: 'd1'`.
+  - `listen` ignores a message from `https://evil.example` (no fetch); a valid message → `/cart/add.js` then the `step=cart` call then `go('/cart')`.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. **Step 4:** PASS; `npm run build` succeeds.
 - [ ] **Step 5:** Commit `feat(engrave): shopper designer page and storefront button`.
 
