@@ -29,7 +29,7 @@ describe('fakePrisma', () => {
     await expect(modelGeneration.delete({ where: { shop: BASE.shop } })).rejects.toThrow('fakePrisma: unsupported')
     await expect(modelGeneration.findMany({ where: { OR: [{ status: 'ready' }] } })).rejects.toThrow('fakePrisma: unsupported')
     await expect(modelGeneration.count({ where: { NOT: { status: 'ready' } } })).rejects.toThrow('fakePrisma: unsupported')
-    await expect(modelGeneration.count({ where: { status: { contains: 'rea' } } })).rejects.toThrow('fakePrisma: unsupported')
+    await expect(modelGeneration.count({ where: { status: { startsWith: 'rea' } } })).rejects.toThrow('fakePrisma: unsupported')
   })
 
   it('throws on unsupported orderBy but accepts createdAt desc', async () => {
