@@ -45,6 +45,7 @@
     "harfbuzzjs": "^1.6.4",
     "isbot": "^5.1.31",
     "openai": "^7.25.0",
+    "pdf-lib": "^1.17.1",
     "potrace": "^2.1.8",
     "prisma": "^6.16.3",
     "qrcode": "^1.5.4",
