@@ -17,6 +17,7 @@ const INK_ALPHA = 0.85
 const LIGHT_ALPHA = 0.5 // 1 px light emboss, down-right of every line (the lit edge of the cut)
 const CLOSEUP_MAX_PX = 1200
 const MODEL_MAX_PX = 1400
+const MARK_MAX_RADIUS_X = 2 // a mark's radius may be at most this many times the photo's long side
 const JPEG = { quality: 85, chromaSubsampling: '4:4:4' }
 
 function viewBoxOf(svg) {
@@ -86,38 +87,50 @@ function checkEllipse(e) {
 }
 
 // Lay the engraved face on the photo inside `ellipse`, then fit to maxPx.
+// The photo is turned upright (EXIF) and shrunk to maxPx first, the ellipse
+// scaled with it, so the texture and the composite are only ever built at the
+// output size.
 async function engrave({ photo, ellipse, svg, maxPx }) {
   checkEllipse(ellipse)
   const meta = await sharp(photo).metadata()
-  const W = meta.width
-  const H = meta.height
-  const tw = Math.max(1, Math.round(ellipse.rx * 2))
-  const th = Math.max(1, Math.round(ellipse.ry * 2))
+  const sideways = (meta.orientation ?? 1) >= 5
+  const W0 = sideways ? meta.height : meta.width
+  const H0 = sideways ? meta.width : meta.height
+  if (!(W0 > 0 && H0 > 0)) throw tagged('BAD_PHOTO', 'photo has no size')
+  if (Math.max(ellipse.rx, ellipse.ry) > MARK_MAX_RADIUS_X * Math.max(W0, H0)) {
+    throw tagged('BAD_MARK', 'the mark is far larger than the photo')
+  }
+  const { data: base, info } = await sharp(photo)
+    .rotate()
+    .resize({ width: maxPx, height: maxPx, fit: 'inside', withoutEnlargement: true })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const W = info.width
+  const H = info.height
+  const k = W / W0
+  const cx = ellipse.cx * k
+  const cy = ellipse.cy * k
+  const tw = Math.max(1, Math.round(ellipse.rx * 2 * k))
+  const th = Math.max(1, Math.round(ellipse.ry * 2 * k))
   let overlay = sharp(await toPng(await textureRaw(svg, tw, th)))
   if (ellipse.rot) overlay = sharp(await overlay.rotate(ellipse.rot, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer())
-  const { data, info } = await overlay.ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const { data, info: oi } = await overlay.ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   // Top-left of the rotated overlay in photo pixels; crop whatever hangs off the photo.
-  const left = Math.round(ellipse.cx - info.width / 2)
-  const top = Math.round(ellipse.cy - info.height / 2)
+  const left = Math.round(cx - oi.width / 2)
+  const top = Math.round(cy - oi.height / 2)
   const x0 = Math.max(0, -left)
   const y0 = Math.max(0, -top)
-  const x1 = Math.min(info.width, W - left)
-  const y1 = Math.min(info.height, H - top)
-  const layers = []
+  const x1 = Math.min(oi.width, W - left)
+  const y1 = Math.min(oi.height, H - top)
+  let img = sharp(base, { raw: { width: W, height: H, channels: info.channels } })
   if (x1 > x0 && y1 > y0) {
-    const cropped = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } })
+    const cropped = await sharp(data, { raw: { width: oi.width, height: oi.height, channels: 4 } })
       .extract({ left: x0, top: y0, width: x1 - x0, height: y1 - y0 })
       .png()
       .toBuffer()
-    layers.push({ input: cropped, left: left + x0, top: top + y0 })
+    img = img.composite([{ input: cropped, left: left + x0, top: top + y0 }])
   }
-  // Composite at source size, then fit to maxPx (sharp resizes before it composites, so two passes).
-  let img = sharp(photo).removeAlpha()
-  if (layers.length) {
-    const { data: flat, info: fi } = await img.composite(layers).removeAlpha().raw().toBuffer({ resolveWithObject: true })
-    img = sharp(flat, { raw: { width: fi.width, height: fi.height, channels: fi.channels } })
-  }
-  if (Math.max(W, H) > maxPx) img = img.resize({ width: maxPx, height: maxPx, fit: 'inside' })
   return img.jpeg(JPEG).toBuffer()
 }
 

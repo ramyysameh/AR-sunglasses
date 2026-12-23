@@ -140,3 +140,43 @@ describe('renderOnModel', () => {
     expect((await sharp(out).metadata()).format).toBe('jpeg')
   })
 })
+
+describe('photo handling', () => {
+  it('reads an EXIF-rotated photo upright, and puts the mark on the upright pixels', async () => {
+    const photo = fx('portrait-exif6.jpg')
+    const meta = await sharp(photo).metadata()
+    expect(meta.orientation).toBe(6)
+    const upright = await sharp(photo).rotate().toBuffer({ resolveWithObject: true })
+    const { width: W, height: H } = upright.info
+    const mark = { cx: W / 2, cy: H / 2, rx: Math.min(W, H) / 3, ry: Math.min(W, H) / 3, rot: 0 }
+    const out = await renderOnModel({ photo, ellipse: mark, svg: textSvg })
+    const o = await sharp(out).metadata()
+    expect([o.width, o.height]).toEqual([W, H])
+    const src = await raw(upright.data)
+    const dst = await raw(out)
+    let changed = 0
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (maxDiff(px(src, x, y), px(dst, x, y)) > 30) {
+      changed++
+      expect(Math.hypot(x - mark.cx, y - mark.cy)).toBeLessThanOrEqual(mark.rx + 3)
+    }
+    expect(changed).toBeGreaterThan(0)
+  })
+
+  it('rejects a mark far larger than the photo', async () => {
+    const photo = fx('blank-closeup.jpg')
+    await expect(renderCloseUp({ photo, mark: { cx: 400, cy: 400, rx: 8000, ry: 8000, rot: 0 }, svg: textSvg })).rejects.toMatchObject({ code: 'BAD_MARK' })
+    await expect(renderOnModel({ photo, ellipse: { cx: 400, cy: 400, rx: 100, ry: 1700, rot: 0 }, svg: textSvg })).rejects.toMatchObject({ code: 'BAD_MARK' })
+  })
+
+  it('renders a 4000x3000 photo down to the cap', async () => {
+    const big = await sharp({ create: { width: 4000, height: 3000, channels: 3, background: { r: 150, g: 140, b: 130 } } }).jpeg().toBuffer()
+    const out = await renderOnModel({ photo: big, ellipse: { cx: 2000, cy: 1500, rx: 600, ry: 500, rot: 10 }, svg: textSvg })
+    const m = await sharp(out).metadata()
+    expect([m.width, m.height]).toEqual([1400, 1050])
+    const src = await raw(await sharp(big).resize(1400, 1050).jpeg().toBuffer())
+    const dst = await raw(out)
+    let darker = 0
+    for (let y = 400; y < 650; y += 2) for (let x = 500; x < 900; x += 2) if (px(src, x, y)[0] - px(dst, x, y)[0] > 40) darker++
+    expect(darker).toBeGreaterThan(100)
+  })
+})
