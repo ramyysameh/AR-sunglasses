@@ -107,6 +107,27 @@
 {% assign photo_dialog_id = dialog_id | append: '-photo' %}
 
 {% comment %}
+  Custom engraving (spec 2026-12-23-luly-custom-engraving): a "See your design"
+  button opening the designer page (public/engrave/) on engravable products.
+  Same two-place allowlist as photo try-on: this list only hides the button,
+  the app checks its own ENGRAVE_SHOPS env on every request -- keep the two in
+  step. Left EMPTY on purpose: the client's myshopify domain is added here at
+  deploy (Task 11), e.g. 'luly-xxxx.myshopify.com' | split: ','.
+
+  Off by default per product: shown only when the app has switched the
+  product on (app-owned metafield $app:tryon.engrave_on, written when the
+  merchant finishes the product's engraving setup). Not tied to a 3D model.
+{% endcomment %}
+{% assign engrave_shops = '' | split: ',' %}
+{% assign engrave_on = false %}
+{% if engrave_shops contains shop.permanent_domain %}
+  {% if product.metafields["$app:tryon"].engrave_on.value == true %}
+    {% assign engrave_on = true %}
+  {% endif %}
+{% endif %}
+{% assign engrave_dialog_id = dialog_id | append: '-engrave' %}
+
+{% comment %}
   The public shopper try-on page for this product, on the app's own domain.
   The live Try-on control links to it, so open-in-new-tab and shopping agents
   reach a working page; a plain click still opens the dialog right here (see
@@ -115,9 +136,9 @@
 {% endcomment %}
 {% capture tryon_page_url %}{{ app_origin }}/try/{{ shop.permanent_domain | remove: '.myshopify.com' }}/{{ product.handle }}{% endcapture %}
 
-{% if tryon_enabled or photo_tryon %}
+{% if tryon_enabled or photo_tryon or engrave_on %}
 <div
-  class="{{ root_classes | strip }}{% if variant_off %} ar-tryon--variant-off{% endif %}{% if photo_tryon %} ar-tryon--has-photo{% endif %}"
+  class="{{ root_classes | strip }}{% if variant_off %} ar-tryon--variant-off{% endif %}{% if photo_tryon %} ar-tryon--has-photo{% endif %}{% if engrave_on %} ar-tryon--has-engrave{% endif %}"
   style="--ar-tryon-color: {{ button_color }}; --ar-tryon-label: {{ text_color }};{% if text_size != 'inherit' %} --ar-tryon-size: {{ text_size }};{% endif %} --ar-tryon-weight: {{ text_weight }}; --ar-tryon-radius: {{ corner_radius }}px; --ar-tryon-height: {{ button_height }}px; --ar-tryon-space-above: {{ margin_top }}px; --ar-tryon-space-below: {{ margin_bottom }}px; --ar-tryon-align: {{ button_align }};"
   data-ar-tryon-placement="{{ placement }}"
   {% if variant_scope != '' %}
@@ -197,6 +218,47 @@
         loading="lazy"
       ></iframe>
     </dialog>
+  {% endif %}
+
+  {% if engrave_on %}
+    {% assign engrave_variant_gid = 'gid://shopify/ProductVariant/' | append: current_variant_id %}
+    {% comment %}
+      Outlined like the photo button (--photo carries that look and the
+      variant-scope rules); --engrave is what the script below looks for.
+    {% endcomment %}
+    <button
+      class="ar-tryon__open ar-tryon__open--photo ar-tryon__open--engrave{% unless tryon_enabled or photo_tryon %} ar-tryon__open--solo{% endunless %}"
+      type="button"
+      commandfor="{{ engrave_dialog_id }}"
+      command="show-modal"
+      data-ar-engrave-variants="{{ product.variants | map: 'id' | join: ',' }}"
+      data-ar-engrave-origin="{{ app_origin }}"
+      data-ar-engrave-shop="{{ shop.permanent_domain }}"
+    >
+      {% unless settings.show_icon == false %}
+      <svg class="ar-tryon__open-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="13" r="7"></circle>
+        <path d="M12 3v3"></path>
+        <path d="M9.5 13.5c.8 1 1.6 1.5 2.5 1.5s1.7-.5 2.5-1.5"></path>
+      </svg>
+      {% endunless %}
+      <span>{{ 'engrave.open' | t }}</span>
+    </button>
+
+    <dialog id="{{ engrave_dialog_id }}" class="ar-tryon__dialog" aria-label="{{ 'engrave.dialog_label' | t | escape }}">
+      <button class="ar-tryon__close" type="button" aria-label="{{ 'engrave.close' | t | escape }}" commandfor="{{ engrave_dialog_id }}" command="close">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m18 6-12 12M6 6l12 12"></path>
+        </svg>
+      </button>
+      <iframe
+        class="ar-tryon__frame"
+        title="{{ 'engrave.dialog_label' | t | escape }}"
+        src="{{ app_origin }}/engrave/index.html?shop={{ shop.permanent_domain | url_encode }}&productId={{ product_gid | url_encode }}&variantId={{ engrave_variant_gid | url_encode }}&lang={{ request.locale.iso_code | url_encode }}"
+        loading="lazy"
+      ></iframe>
+    </dialog>
+
   {% endif %}
 </div>
 
@@ -331,6 +393,39 @@
       // and sits in a closed dialog, so it loads (and asks for the camera) only
       // when the try-on is opened again. Covers the close button, Esc, and any
       // theme script calling close(). `close` does not bubble, hence capture.
+      // Custom engraving: the page was rendered for one variant; the shopper
+      // may have picked another since. Point the (still unloaded) designer at
+      // the selected one when it is opened -- the product form's id field,
+      // then ?variant=, and only ids of this product. Runs in the capture
+      // phase, before the button's command opens the dialog.
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('click', (event) => {
+          try {
+            const button = event.target instanceof Element ? event.target.closest('.ar-tryon__open--engrave') : null
+            if (!button) return
+            const own = (button.dataset.arEngraveVariants || '').split(',').filter(Boolean)
+            let id = ''
+            for (const field of document.querySelectorAll('form[action*="/cart/add"] [name="id"], [name="id"][form]')) {
+              if ((field.type === 'radio' || field.type === 'checkbox') && !field.checked) continue
+              if (own.includes(String(field.value))) { id = String(field.value); break }
+            }
+            if (!id) {
+              const fromUrl = new URLSearchParams((window.location && window.location.search) || '').get('variant')
+              if (own.includes(fromUrl)) id = fromUrl
+            }
+            const dialog = document.getElementById(button.getAttribute('commandfor'))
+            const frame = dialog && dialog.querySelector('.ar-tryon__frame')
+            if (!id || !frame) return
+            const url = new URL(frame.getAttribute('src'), window.location.href)
+            const gid = 'gid://shopify/ProductVariant/' + id
+            if (url.searchParams.get('variantId') !== gid) {
+              url.searchParams.set('variantId', gid)
+              frame.setAttribute('src', url.toString())
+            }
+          } catch (e) { /* the designer still opens, on the rendered variant */ }
+        }, true)
+      }
+
       document.addEventListener('close', (event) => {
         const dialog = event.target
         if (!(dialog instanceof HTMLDialogElement) || !dialog.classList.contains('ar-tryon__dialog')) return
@@ -367,6 +462,33 @@
         root.remove()
       }
       return
+    }
+
+    // Custom engraving: the designer iframe (app origin) can't reach this
+    // shop's /cart/add.js, so engrave-cart.js listens here for its "add"
+    // message and fills the cart (public/engrave/engrave-cart.js). Loaded
+    // once per page, from the app, only when an engraving button is shown.
+    const engraveButton = root.querySelector('.ar-tryon__open--engrave')
+    if (engraveButton && !window.__arEngraveLoading) {
+      window.__arEngraveLoading = true
+      const engraveOrigin = engraveButton.dataset.arEngraveOrigin
+      const engraveShop = engraveButton.dataset.arEngraveShop
+      const startEngrave = () => {
+        if (window.__arEngraveListening || !window.ArEngrave) return
+        window.__arEngraveListening = true
+        window.ArEngrave.listen(engraveOrigin, { shop: engraveShop })
+      }
+      try {
+        if (window.ArEngrave) {
+          startEngrave()
+        } else {
+          const cartScript = document.createElement('script')
+          cartScript.src = engraveOrigin + '/engrave/engrave-cart.js'
+          cartScript.async = true
+          cartScript.onload = startEngrave
+          document.head.appendChild(cartScript)
+        }
+      } catch (e) { /* never let this break the product page */ }
     }
 
     if (root.dataset.arTryonVariants && typeof window.__arTryonSyncVariants === 'function') {
@@ -662,12 +784,12 @@
     margin: 0;
   }
   /* Variant scope: the selected variant has no try-on. Hide the live try-on
-     button; with no photo button left, hide the whole root (beats the embed's
+     button; with no photo or engraving button left, hide the whole root (beats the embed's
      reveal rule, hence !important). */
   .ar-tryon.ar-tryon--variant-off .ar-tryon__open:not(.ar-tryon__open--photo) {
     display: none !important;
   }
-  .ar-tryon.ar-tryon--variant-off:not(.ar-tryon--has-photo) {
+  .ar-tryon.ar-tryon--variant-off:not(.ar-tryon--has-photo):not(.ar-tryon--has-engrave) {
     display: none !important;
   }
   .ar-tryon.ar-tryon--variant-off .ar-tryon__open--photo {

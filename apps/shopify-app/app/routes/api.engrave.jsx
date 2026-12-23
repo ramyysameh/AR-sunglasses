@@ -188,27 +188,40 @@ async function servable(shop) {
 const setUp = (t) =>
   Boolean(t?.enabled && t.modelPhotoRef && t.modelEllipse && t.closeupPhotoRef && t.closeupMark)
 
+// price and the shop currency only label the designer page's "Add to cart"
+// button (the iframe can't read the theme's price); Shopify sets the real price
+// when the line is added.
 const VARIANTS_QUERY = `#graphql
   query EngraveVariants($id: ID!) {
+    shop { currencyCode }
     product(id: $id) {
-      variants(first: 100) { nodes { id availableForSale selectedOptions { name value } } }
+      variants(first: 100) { nodes { id price availableForSale selectedOptions { name value } } }
     }
   }`
 
-/** Variant to put in the cart; throws NOT_SET_UP / VARIANT_NOT_FOUND / BACK_UNAVAILABLE. */
+/**
+ * Variant to put in the cart, with its price when Shopify gives one;
+ * throws NOT_SET_UP / VARIANT_NOT_FOUND / BACK_UNAVAILABLE.
+ * @returns {Promise<{ variantId: string, price?: { amount: string, currencyCode: string } }>}
+ */
 async function chooseVariant({ shop, productId, currentVariantId, wantBackEngraved, template }) {
-  let product
+  let data
   try {
     const { admin } = await unauthenticated.admin(shop)
     const res = await admin.graphql(VARIANTS_QUERY, { variables: { id: productId } })
-    product = (await res.json())?.data?.product
+    data = (await res.json())?.data
   } catch (error) {
     throw Object.assign(tagged('UNAVAILABLE', `variant lookup failed: ${error?.message ?? error}`), { log: true })
   }
+  const product = data?.product
   if (!product) throw tagged('NOT_SET_UP', `product ${productId} not found`)
   const variants = product.variants?.nodes ?? []
   if (!variants.some((v) => v.id === currentVariantId)) throw tagged('VARIANT_NOT_FOUND', 'variant is not on this product')
-  return pickVariant({ variants, currentVariantId, wantBackEngraved, template })
+  const variantId = pickVariant({ variants, currentVariantId, wantBackEngraved, template })
+  const amount = variants.find((v) => v.id === variantId)?.price
+  const currencyCode = data?.shop?.currencyCode
+  const price = amount != null && typeof currencyCode === 'string' ? { amount: String(amount), currencyCode } : undefined
+  return { variantId, ...(price ? { price } : {}) }
 }
 
 function failFrom(error, { shop, productId }) {
@@ -355,8 +368,15 @@ async function previewStep({ request, form, shop }) {
   // 3. The cart variant, before anything is spent: an engraved back the product
   // can't sell is refused here, never silently swapped for the blank variant.
   let variantId
+  let price
   try {
-    variantId = await chooseVariant({ shop, productId, currentVariantId, wantBackEngraved: faces.back.kind !== 'blank', template })
+    ;({ variantId, price } = await chooseVariant({
+      shop,
+      productId,
+      currentVariantId,
+      wantBackEngraved: faces.back.kind !== 'blank',
+      template,
+    }))
   } catch (error) {
     return failFrom(error, ctx)
   }
@@ -467,7 +487,14 @@ async function previewStep({ request, form, shop }) {
       link('preview-front.jpg'),
       link('preview-back.jpg'),
     ])
-    return json({ designId: design.id, token: design.token, code: design.code, variantId, previews: { model, front, back } })
+    return json({
+      designId: design.id,
+      token: design.token,
+      code: design.code,
+      variantId,
+      ...(price ? { price } : {}),
+      previews: { model, front, back },
+    })
   } catch (error) {
     if (refundable) await releaseEngraveAttempts(db, attemptIds)
     return failFrom(error, ctx)

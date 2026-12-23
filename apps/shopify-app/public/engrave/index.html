@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>See your design</title>
+  <link rel="stylesheet" href="engrave.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1 id="title" data-t="title">See your design</h1>
+      <p id="subtitle" data-t="subtitle">Choose what to engrave on each side, then tap Show me.</p>
+    </header>
+
+    <p class="status" id="loading" role="status" aria-live="polite" data-t="loading">Loading…</p>
+    <p class="error" id="error" role="alert" hidden></p>
+
+    <form id="designer" novalidate hidden>
+      <!-- One block per face. The back starts on "Nothing" (blank). -->
+      <fieldset class="face" id="face-front" data-side="front">
+        <legend data-t="front">Front</legend>
+        <div class="choices" role="radiogroup" aria-labelledby="front-kind-label">
+          <span class="sr-only" id="front-kind-label" data-t="kindLegend">What to engrave</span>
+          <span class="choice">
+            <input type="radio" name="front-kind" id="front-kind-photo" value="photo" checked>
+            <label for="front-kind-photo" data-t="kindPhoto">Photo or logo</label>
+          </span>
+          <span class="choice">
+            <input type="radio" name="front-kind" id="front-kind-text" value="text">
+            <label for="front-kind-text" data-t="kindText">Name or phrase</label>
+          </span>
+        </div>
+
+        <div class="fields" id="front-photo-fields">
+          <div class="file">
+            <input class="sr-only" type="file" id="front-photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
+            <label class="btn secondary" for="front-photo">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+              <span id="front-photo-label" data-t="photoChoose">Choose a photo</span>
+            </label>
+            <img class="thumb" id="front-thumb" alt="" hidden>
+          </div>
+          <p class="hint" data-t="photoHint">A clear photo with good light works best.</p>
+          <div class="choices small" role="radiogroup" aria-labelledby="front-photokind-label">
+            <span class="group-label" id="front-photokind-label" data-t="photoKindLegend">This photo shows</span>
+            <span class="choice">
+              <input type="radio" name="front-photokind" id="front-photokind-person" value="person" checked>
+              <label for="front-photokind-person" data-t="person">A person</label>
+            </span>
+            <span class="choice">
+              <input type="radio" name="front-photokind" id="front-photokind-logo" value="logo">
+              <label for="front-photokind-logo" data-t="logo">A logo</label>
+            </span>
+          </div>
+          <div class="field" id="front-rim-row">
+            <label for="front-rim" data-t="rimLabel">Text around the photo (optional)</label>
+            <input type="text" id="front-rim" dir="auto" maxlength="80" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="fields" id="front-text-fields" hidden>
+          <div class="field">
+            <label for="front-text" data-t="textLabel">Name or phrase</label>
+            <textarea id="front-text" dir="auto" maxlength="60" rows="2" autocomplete="off"></textarea>
+            <p class="hint" data-t="textHint">One or two lines.</p>
+          </div>
+          <div class="field">
+            <label for="front-date" data-t="dateLabel">Date (optional)</label>
+            <input type="text" id="front-date" dir="auto" maxlength="20" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="field" id="front-style-row">
+          <label for="front-style" data-t="styleLabel">Lettering style</label>
+          <select id="front-style"></select>
+        </div>
+      </fieldset>
+
+      <fieldset class="face" id="face-back" data-side="back">
+        <legend data-t="back">Back</legend>
+        <div class="choices" role="radiogroup" aria-labelledby="back-kind-label">
+          <span class="sr-only" id="back-kind-label" data-t="kindLegend">What to engrave</span>
+          <span class="choice">
+            <input type="radio" name="back-kind" id="back-kind-blank" value="blank" checked>
+            <label for="back-kind-blank" data-t="kindBlank">Nothing</label>
+          </span>
+          <span class="choice" id="back-kind-photo-choice">
+            <input type="radio" name="back-kind" id="back-kind-photo" value="photo">
+            <label for="back-kind-photo" data-t="kindPhoto">Photo or logo</label>
+          </span>
+          <span class="choice" id="back-kind-text-choice">
+            <input type="radio" name="back-kind" id="back-kind-text" value="text">
+            <label for="back-kind-text" data-t="kindText">Name or phrase</label>
+          </span>
+        </div>
+        <p class="hint" id="back-extra" data-t="backExtra">Engraving the back may cost extra.</p>
+        <p class="hint" id="back-front-only" data-t="backFrontOnly" hidden>Only the front can be engraved on this piece.</p>
+
+        <div class="fields" id="back-photo-fields" hidden>
+          <div class="file">
+            <input class="sr-only" type="file" id="back-photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
+            <label class="btn secondary" for="back-photo">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+              <span id="back-photo-label" data-t="photoChoose">Choose a photo</span>
+            </label>
+            <img class="thumb" id="back-thumb" alt="" hidden>
+          </div>
+          <p class="hint" data-t="photoHint">A clear photo with good light works best.</p>
+          <div class="choices small" role="radiogroup" aria-labelledby="back-photokind-label">
+            <span class="group-label" id="back-photokind-label" data-t="photoKindLegend">This photo shows</span>
+            <span class="choice">
+              <input type="radio" name="back-photokind" id="back-photokind-person" value="person" checked>
+              <label for="back-photokind-person" data-t="person">A person</label>
+            </span>
+            <span class="choice">
+              <input type="radio" name="back-photokind" id="back-photokind-logo" value="logo">
+              <label for="back-photokind-logo" data-t="logo">A logo</label>
+            </span>
+          </div>
+          <div class="field" id="back-rim-row">
+            <label for="back-rim" data-t="rimLabel">Text around the photo (optional)</label>
+            <input type="text" id="back-rim" dir="auto" maxlength="80" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="fields" id="back-text-fields" hidden>
+          <div class="field">
+            <label for="back-text" data-t="textLabel">Name or phrase</label>
+            <textarea id="back-text" dir="auto" maxlength="60" rows="2" autocomplete="off"></textarea>
+            <p class="hint" data-t="textHint">One or two lines.</p>
+          </div>
+          <div class="field">
+            <label for="back-date" data-t="dateLabel">Date (optional)</label>
+            <input type="text" id="back-date" dir="auto" maxlength="20" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="field" id="back-style-row" hidden>
+          <label for="back-style" data-t="styleLabel">Lettering style</label>
+          <select id="back-style"></select>
+        </div>
+      </fieldset>
+
+      <button class="btn" type="submit" id="show" data-t="show">Show me</button>
+    </form>
+
+    <section id="result" aria-labelledby="result-title" hidden>
+      <h2 id="result-title" data-t="resultTitle">Your design</h2>
+      <p data-t="resultSubtitle">Check the spelling and the picture before you order.</p>
+      <div class="views" role="group" aria-labelledby="views-label">
+        <span class="sr-only" id="views-label" data-t="viewsLabel">Choose a picture</span>
+        <button type="button" id="view-model" data-view="model" aria-pressed="true" data-t="viewModel">On model</button>
+        <button type="button" id="view-front" data-view="front" aria-pressed="false" data-t="viewFront">Front</button>
+        <button type="button" id="view-back" data-view="back" aria-pressed="false" data-t="viewBack">Back</button>
+      </div>
+      <div class="stage">
+        <img id="preview-img" alt="">
+      </div>
+      <p class="code" id="code"></p>
+      <div class="actions">
+        <button class="btn" type="button" id="add" data-t="add">Add to cart</button>
+        <button class="btn secondary" type="button" id="change" data-t="change">Change design</button>
+      </div>
+      <p class="hint" data-t="exactNote">What you see here is what will be engraved.</p>
+    </section>
+
+    <div class="working" id="working" role="status" aria-live="polite" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <p id="working-text"></p>
+    </div>
+  </main>
+
+  <script src="engrave.js"></script>
+</body>
+</html>

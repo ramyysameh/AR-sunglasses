@@ -1,1 +1,7 @@
-{}
+{
+  "engrave": {
+    "open": "See your design",
+    "dialog_label": "Design your engraving",
+    "close": "Close the designer"
+  }
+}

@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   freeAccess: false,
   template: null,
   variants: [],
+  currencyCode: null,
   adminShops: [],
   reserveCalls: [],
   reserveError: null,
@@ -41,7 +42,10 @@ vi.mock('../app/shopify.server.js', () => ({
         admin: {
           graphql: async (_query, { variables }) => ({
             json: async () => ({
-              data: { product: variables.id === 'gid://shopify/Product/404' ? null : { variants: { nodes: h.variants } } },
+              data: {
+                product: variables.id === 'gid://shopify/Product/404' ? null : { variants: { nodes: h.variants } },
+                ...(h.currencyCode ? { shop: { currencyCode: h.currencyCode } } : {}),
+              },
             }),
           }),
         },
@@ -226,6 +230,7 @@ beforeEach(() => {
     freeAccess: false,
     template: circle(),
     variants: [{ id: VARIANT, availableForSale: true, selectedOptions: [{ name: 'Title', value: 'Default Title' }] }],
+    currencyCode: null,
     adminShops: [],
     reserveCalls: [],
     reserveError: null,
@@ -615,6 +620,27 @@ describe('POST /api/engrave step=preview: back option and variant', () => {
     const res = await post({ back: { kind: 'text', text: 'Back', style: 'latin' } })
     expect(res.status).toBe(409)
     expect(h.reserveCalls).toEqual([])
+  })
+
+  it('answers the price of the variant it picked, for the Add to cart button', async () => {
+    h.template = circle(BACK_OPTION)
+    h.currencyCode = 'EGP'
+    h.variants = [
+      { ...OPTION_VARIANTS[0], price: '490.00' },
+      { ...OPTION_VARIANTS[1], price: '590.00' },
+    ]
+    const res = await post({ back: { kind: 'text', text: 'Back', style: 'latin' } })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.variantId).toBe('gid://shopify/ProductVariant/2')
+    expect(body.price).toEqual({ amount: '590.00', currencyCode: 'EGP' })
+  })
+
+  it('leaves the price out when Shopify gives no amount or currency', async () => {
+    h.template = circle(BACK_OPTION)
+    h.variants = OPTION_VARIANTS
+    const body = await (await post()).json()
+    expect(body).not.toHaveProperty('price')
   })
 
   it('moves a blank back to the blank variant', async () => {

@@ -1,0 +1,226 @@
+/* Designer page for custom engraving. Same look as the photo try-on page
+   (public/photo-tryon/index.html) so the two storefront dialogs match. Logical
+   properties (inline-start/end) throughout: the page is right-to-left in Arabic. */
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0b;
+  --panel: #161616;
+  --field: #1f1f1f;
+  --line: rgba(255, 255, 255, 0.14);
+  --text: #f4f4f4;
+  --muted: #a3a3a3;
+  --accent: #ffffff;
+  --focus: rgba(255, 255, 255, 0.45);
+}
+* { box-sizing: border-box; }
+html, body { min-height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Tahoma, "Noto Sans Arabic", Helvetica, Arial, sans-serif;
+}
+main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 64px 22px calc(22px + env(safe-area-inset-bottom, 0px));
+  max-width: 520px;
+  width: 100%;
+  margin: 0 auto;
+}
+h1 { font-size: 22px; line-height: 1.25; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 19px; line-height: 1.3; margin: 0; font-weight: 650; }
+p { margin: 0; color: var(--muted); }
+[hidden] { display: none !important; }
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+form, #result { display: grid; gap: 16px; }
+
+.face {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.face legend {
+  padding: 0 6px;
+  font-weight: 650;
+  font-size: 16px;
+}
+.fields { display: grid; gap: 12px; }
+.field { display: grid; gap: 6px; }
+.field label, .group-label { font-weight: 600; font-size: 14px; color: var(--text); }
+.hint { font-size: 13px; }
+
+input[type="text"], textarea, select {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* 16px keeps iOS from zooming into the field */
+}
+textarea { resize: vertical; min-height: 70px; }
+input[type="text"]:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* Segmented choices: the radio is hidden visually, its label is the pill. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.choices .group-label { flex-basis: 100%; }
+.choice { position: relative; display: inline-flex; }
+.choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.choice label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.choices.small .choice label { min-height: 36px; font-size: 14px; }
+.choice input:checked + label { background: var(--accent); border-color: var(--accent); color: #111; }
+.choice input:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.file { display: flex; align-items: center; gap: 12px; }
+.file input:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 3px; }
+.thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: 0 18px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #111;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms ease, opacity 150ms ease;
+}
+.btn:active { transform: scale(0.98); }
+.btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.btn:disabled { opacity: 0.6; cursor: progress; }
+.btn.secondary { background: transparent; color: var(--text); border-color: var(--line); }
+.btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.views {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.views button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.views button[aria-pressed="true"] { background: var(--accent); color: #111; }
+.views button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.stage {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+  aspect-ratio: 4 / 5;
+  display: grid;
+  place-items: center;
+}
+.stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.code { font-size: 13px; text-align: center; }
+.actions { display: grid; gap: 10px; }
+
+.status { color: var(--text); }
+.error {
+  border: 1px solid rgba(255, 120, 120, 0.4);
+  background: rgba(255, 80, 80, 0.08);
+  color: #ffc9c9;
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+.working {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 14px;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(2px);
+  text-align: center;
+  padding: 24px;
+}
+.working p { color: var(--text); max-width: 340px; }
+.spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 2.4s; }
+  .btn, .choice label, .views button { transition: none; }
+}
