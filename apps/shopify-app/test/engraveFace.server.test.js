@@ -228,6 +228,25 @@ describe('buildFaceArt', () => {
     expect(nearest).toBeGreaterThan(1 + 0.5)
   })
 
+  it('shrinks photo art that would reach the hang hole, with or without rim text', async () => {
+    // A filled disc filling its whole bitmap: fitted to the 13 mm circle it would cover the hole.
+    const k = 0.5522847498 * 48
+    const disc = {
+      d: `M 98 50 C 98 ${50 + k} ${50 + k} 98 50 98 C ${50 - k} 98 2 ${50 + k} 2 50 C 2 ${50 - k} ${50 - k} 2 50 2 C ${50 + k} 2 98 ${50 - k} 98 50`,
+      viewBox: [0, 0, 100, 100],
+    }
+    const template = circle30() // hole Ø2, centre 2.5 mm from the top
+    const nearHole = (d) => pathPoints(d).reduce((m, [x, y]) => Math.min(m, Math.hypot(x - 15, y - 2.5)), Infinity)
+    const plain = await buildFaceArt({ template, face: { kind: 'photo', photoKind: 'logo' }, traced: disc })
+    expect(nearHole(plain.designD)).toBeGreaterThan(1 + 0.5)
+    expect(plain.layout.photoRadiusMm).toBeGreaterThan(10.9) // shrunk only as far as the hole needs
+    const rimmed = await buildFaceArt({ template, face: { kind: 'photo', photoKind: 'logo', rimText: 'Ahmed 2007' }, traced: disc })
+    expect(nearHole(rimmed.designD)).toBeGreaterThan(1 + 0.5)
+    // Without a hole the same disc still fills the whole circle.
+    const free = await buildFaceArt({ template: circle30({ holeDmm: null }), face: { kind: 'photo', photoKind: 'logo' }, traced: disc })
+    expect(maxDist(free.designD, 15, 15)).toBeGreaterThan(12.9)
+  })
+
   it('a piece without a hole keeps the rim text on top', async () => {
     const rim = await layoutRim({ template: circle30({ holeDmm: null }), rimText: 'Ahmed 2007' })
     expect(rim.position).toBe('top')

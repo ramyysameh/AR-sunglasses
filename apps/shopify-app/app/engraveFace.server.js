@@ -383,7 +383,8 @@ export async function layoutRim({ template, rimText, rimStyle }) {
 }
 
 // Fit the traced art, centred on its square bitmap, so its drawn outline just
-// meets the circle of radius `radius` (round) or the area rectangle.
+// meets the circle of radius `radius` (round) or the area rectangle. Returns
+// place(k): the art at k times that fit (k ≤ 1), so it can be shrunk cheaply.
 function fitArt(g, traced, radius) {
   const vb = traced.viewBox
   if (!Array.isArray(vb) || vb.length !== 4 || !(vb[2] > 0 && vb[3] > 0)) throw tagged('BAD_PATH', 'traced art has no viewBox')
@@ -401,7 +402,34 @@ function fitArt(g, traced, radius) {
   }
   const s = g.round ? radius / far : Math.min(g.aw / 2 / fx, g.ah / 2 / fy)
   if (!Number.isFinite(s) || s <= 0) throw tagged('EMPTY_LINE_ART', 'traced art has no extent')
-  return mapPath(orientForNonzero(traced.d), (x, y) => [g.cx + (x - vcx) * s, g.cy + (y - vcy) * s])
+  const oriented = orientForNonzero(traced.d)
+  return (k) => mapPath(oriented, (x, y) => [g.cx + (x - vcx) * s * k, g.cy + (y - vcy) * s * k])
+}
+
+/**
+ * Photo art that would reach the hang hole is shrunk (about the centre) only as
+ * far as the hole needs: the largest scale k ≤ 1 with no ink within 0.5 mm of
+ * the hole, found by bisection. On round pieces the start of the search is a
+ * scale known to be clear (all ink inside the circle that stops 0.5 mm short of
+ * the hole); if no clear scale exists the full-size art is kept and
+ * buildFaceArt's hole check reports HOLE_COLLISION.
+ */
+function clearOfHole(template, g, place, radius) {
+  const full = place(1)
+  if (!hasHole(template) || !holeCollides(template, g, full)) return { d: full, k: 1 }
+  let lo = 0
+  if (g.round) {
+    const gap = Math.abs(g.cy - template.holeOffsetMm) - template.holeDmm / 2 - HOLE_CLEARANCE_MM - 0.01
+    lo = Math.max(0, Math.min(1, gap / radius))
+  }
+  if (!(lo > 0) || holeCollides(template, g, place(lo))) return { d: full, k: 1 }
+  let hi = 1
+  for (let i = 0; i < 10; i++) {
+    const mid = (lo + hi) / 2
+    if (holeCollides(template, g, place(mid))) hi = mid
+    else lo = mid
+  }
+  return { d: place(lo), k: lo }
 }
 
 async function photoArt(g, template, face, traced) {
@@ -417,8 +445,10 @@ async function photoArt(g, template, face, traced) {
     photoRadiusMm = rim.photoRadiusMm
     rimBaselineMm = rim.baselineMm
   }
-  designD = fitArt(g, traced, photoRadiusMm) + designD
-  return { designD, layout: { photoRadiusMm, rimBaselineMm } }
+  const art = clearOfHole(template, g, fitArt(g, traced, photoRadiusMm), photoRadiusMm)
+  designD = art.d + designD
+  if (photoRadiusMm !== undefined) photoRadiusMm *= art.k
+  return { designD, layout: { photoRadiusMm, rimBaselineMm, artScale: art.k } }
 }
 
 /* ------------------------------------------------------------- public API */
@@ -464,25 +494,30 @@ function segmentDistance([px, py], [ax, ay], [bx, by]) {
  * closing edge included), and the hole centre not inside the filled ink
  * (nonzero winding), which covers a hole sitting wholly inside a filled shape.
  */
-function checkHole(template, g, designD) {
-  if (!designD || !(template.holeDmm > 0) || !Number.isFinite(template.holeOffsetMm)) return
+const hasHole = (t) => t.holeDmm > 0 && Number.isFinite(t.holeOffsetMm)
+
+function holeCollides(template, g, designD) {
+  if (!designD || !hasHole(template)) return false
   const h = [g.cx, template.holeOffsetMm]
   const limit = template.holeDmm / 2 + HOLE_CLEARANCE_MM
-  const collide = () => tagged('HOLE_COLLISION', 'the design reaches the hang hole')
   let winding = 0
   for (const s of splitSubpaths(designD)) {
     const poly = pathPoints(subpathString(s))
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
       const a = poly[j]
       const b = poly[i]
-      if (segmentDistance(h, a, b) < limit) throw collide()
+      if (segmentDistance(h, a, b) < limit) return true
       const side = (b[0] - a[0]) * (h[1] - a[1]) - (h[0] - a[0]) * (b[1] - a[1])
       if (a[1] <= h[1]) {
         if (b[1] > h[1] && side > 0) winding++
       } else if (b[1] <= h[1] && side < 0) winding--
     }
   }
-  if (winding !== 0) throw collide()
+  return winding !== 0
+}
+
+function checkHole(template, g, designD) {
+  if (holeCollides(template, g, designD)) throw tagged('HOLE_COLLISION', 'the design reaches the hang hole')
 }
 
 function borderPaths(t, g) {
