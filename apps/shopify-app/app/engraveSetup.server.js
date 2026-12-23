@@ -1,7 +1,5 @@
 import { tagged } from './errors.server.js'
 import { engraveEnabled } from './engraveGate.server.js'
-import { buildFaceArt, faceSvg } from './engraveFace.server.js'
-import { renderCloseUp, renderOnModel } from './engravePreview.server.js'
 import { getObjectBytes } from './storage.server.js'
 import {
   getTemplate,
@@ -55,6 +53,12 @@ const dataUrl = (jpeg) => `data:image/jpeg;base64,${Buffer.from(jpeg).toString('
  */
 export async function previewTemplate({ template, readObject = getObjectBytes }) {
   if (!isSetupComplete(template)) throw tagged('NOT_COMPLETE', 'setup is not complete')
+  // Loaded on use: this module sits in the admin server bundle, whose every
+  // cold start would otherwise load sharp and the text engine.
+  const [{ buildFaceArt, faceSvg }, { renderCloseUp, renderOnModel }] = await Promise.all([
+    import('./engraveFace.server.js'),
+    import('./engravePreview.server.js'),
+  ])
   const art = await buildFaceArt({ template, face: SAMPLE_FACE })
   const svg = faceSvg({ template, designPaths: art.designPaths, mode: 'preview' })
   const [model, closeup] = await Promise.all([readObject(template.modelPhotoRef), readObject(template.closeupPhotoRef)])

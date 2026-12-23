@@ -1,7 +1,5 @@
-import sharp from 'sharp'
 import { tagged } from './errors.server.js'
 import { engraveEnabled } from './engraveGate.server.js'
-import { normalisePhoto } from './engraveLineArt.server.js'
 import { MAX_PHOTO_BYTES, putObject } from './storage.server.js'
 import { TRYON_NAMESPACE } from './tryonMetafield.server.js'
 
@@ -376,6 +374,9 @@ export function templatePhotoKey(shop, productId, which) {
  */
 export async function uploadTemplatePhoto({ shop, productId, which, bytes, put = putObject }) {
   const ref = templatePhotoKey(shop, productId, which)
+  // Loaded here, not at the top: the Workspace page imports this module for
+  // loadEngravingPanel on every load and must not pay for sharp / potrace.
+  const [{ default: sharp }, { normalisePhoto }] = await Promise.all([import('sharp'), import('./engraveLineArt.server.js')])
   const photo = await normalisePhoto(bytes)
   const jpeg = await sharp(photo.bytes).flatten({ background: '#ffffff' }).jpeg(JPEG).toBuffer()
   await put(ref, jpeg, 'image/jpeg')
