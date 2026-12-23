@@ -112,19 +112,32 @@ describe('purgeShopData and AI generations', () => {
 })
 
 describe('purgeShopData and engraving designs', () => {
-  it("deletes the shop's design objects before its rows, leaving other shops", async () => {
+  it("deletes all of engrave/<shop>/ before the shop's design rows, leaving other shops", async () => {
+    prefixes.length = 0
     const designs = [
       { id: 'd1', shop: SHOP },
       { id: 'd2', shop: 'other.myshopify.com' },
     ]
+    const filesGoneWhenRowsWent = []
     const empty = () => table([])
+    const designTable = table(designs)
     const prisma = {
       modelAsset: empty(), productMapping: empty(), session: empty(), shopSubscription: empty(),
       modelGeneration: empty(), photoTryon: empty(), photoTryonOff: empty(), openAiUsage: empty(),
       mcpGrant: empty(), mcpAuthCode: empty(), tryonPageVisit: empty(), tryonCatalogItem: empty(),
-      shopSetting: empty(), engraveDesign: table(designs), engraveTemplate: empty(),
+      shopSetting: empty(), engraveTemplate: empty(),
+      engraveDesign: {
+        ...designTable,
+        deleteMany: async (args) => {
+          filesGoneWhenRowsWent.push(prefixes.includes(`engrave/${SHOP}/`))
+          return designTable.deleteMany(args)
+        },
+      },
     }
     await purgeShopData(prisma, SHOP)
+    // one prefix for the whole shop: also catches files of half-saved designs that no row points at
+    expect(prefixes.filter((p) => p.startsWith('engrave/'))).toEqual([`engrave/${SHOP}/`])
+    expect(filesGoneWhenRowsWent).toEqual([true])
     expect(designs.map((d) => d.id)).toEqual(['d2'])
   })
 })
@@ -147,13 +160,13 @@ describe('purgeShopData and engraving templates', () => {
       engraveTemplate: {
         ...templateTable,
         deleteMany: async (args) => {
-          rowsWhenPhotosWent.push(prefixes.includes(`engrave/${SHOP}/templates/`))
+          rowsWhenPhotosWent.push(prefixes.includes(`engrave/${SHOP}/`))
           return templateTable.deleteMany(args)
         },
       },
     }
     await purgeShopData(prisma, SHOP)
-    expect(prefixes).toContain(`engrave/${SHOP}/templates/`)
+    expect(prefixes).toContain(`engrave/${SHOP}/`)
     expect(rowsWhenPhotosWent).toEqual([true])
     expect(templates.map((t) => t.shop)).toEqual(['other.myshopify.com'])
   })

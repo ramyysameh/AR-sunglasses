@@ -30,7 +30,8 @@ const isUniqueViolation = (e) => e?.code === 'P2002'
 
 function requireShop(shop) {
   // Prisma drops undefined filter values: an empty shop would match every tenant.
-  if (!shop || typeof shop !== 'string') {
+  // A '/' would let a storage prefix reach outside the shop's own folder.
+  if (!shop || typeof shop !== 'string' || shop.includes('/')) {
     throw new TypeError(`engraveStore: invalid shop: ${String(shop)}`)
   }
 }
@@ -40,7 +41,7 @@ function requireShop(shop) {
  * or blank); the cart step refuses any other, so a design can't be ordered at
  * the wrong price.
  */
-export async function saveDesign(db, { shop, productId, variantId = null, front, back, files, putObject: put = putObject }) {
+export async function saveDesign(db, { shop, productId, variantId = null, front, back, files, putObject: put = putObject, deleteObjects = deletePrefix }) {
   requireShop(shop)
   let row = null
   for (let attempt = 0; attempt < ID_ATTEMPTS; attempt++) {
@@ -59,7 +60,14 @@ export async function saveDesign(db, { shop, productId, variantId = null, front,
       await put(`${designPrefix(shop, row.id)}${name}`, file.bytes, file.contentType)
     }
   } catch (error) {
-    // Half-saved designs are unreachable garbage: remove the row (best effort).
+    // A half-saved design is unreachable, and cleanup only finds files through
+    // rows: delete what was uploaded (the shopper's photo goes up first) while
+    // the row still exists, then the row. Best effort, never masking the error.
+    try {
+      await deleteObjects(designPrefix(shop, row.id))
+    } catch (cleanupError) {
+      console.error(`engrave: could not delete the files of half-saved design ${row.id}: ${cleanupError?.message ?? cleanupError}`)
+    }
     await db.engraveDesign.delete({ where: { id: row.id } }).catch(() => {})
     throw error
   }
@@ -168,24 +176,19 @@ export async function cleanupDesigns(db, { now = new Date(), deleteObjects = del
   return { deleted, failed }
 }
 
-export async function purgeShopDesigns(db, shop, deleteObjects = deletePrefix) {
-  requireShop(shop)
-  const designs = await db.engraveDesign.findMany({ where: { shop } })
-  for (const design of designs) await deleteObjects(designPrefix(shop, design.id))
-  const { count } = await db.engraveDesign.deleteMany({ where: { shop } })
-  return { deleted: count }
-}
-
-export const templatePrefix = (shop) => `engrave/${shop}/templates/`
+export const shopPrefix = (shop) => `engrave/${shop}/`
 
 /**
- * Shop redact: the product templates' photos (engrave/<shop>/templates/, which
- * include a real person on the model photo) go first, then the template rows.
- * A storage failure rethrows with the rows untouched, so the retry runs again.
+ * Shop redact: every engraving file of the shop goes first, in one prefix
+ * delete of engrave/<shop>/ (designs, template photos — a real person on the
+ * model photo — and any file no row points at, such as a design whose save
+ * failed half way), then the design and template rows. A storage failure
+ * rethrows with every row untouched, so the retry runs again.
  */
-export async function purgeShopTemplates(db, shop, deleteObjects = deletePrefix) {
+export async function purgeShopEngraving(db, shop, deleteObjects = deletePrefix) {
   requireShop(shop)
-  await deleteObjects(templatePrefix(shop))
-  const { count } = await db.engraveTemplate.deleteMany({ where: { shop } })
-  return { deleted: count }
+  await deleteObjects(shopPrefix(shop))
+  const designs = await db.engraveDesign.deleteMany({ where: { shop } })
+  const templates = await db.engraveTemplate.deleteMany({ where: { shop } })
+  return { designs: designs.count, templates: templates.count }
 }

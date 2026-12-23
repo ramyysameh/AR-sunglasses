@@ -8,9 +8,8 @@ import {
   setDesignFlags,
   listDesigns,
   cleanupDesigns,
-  purgeShopDesigns,
   deleteDesign,
-  purgeShopTemplates,
+  purgeShopEngraving,
 } from '../app/engraveStore.server.js'
 
 const SHOP = 'a.myshopify.com'
@@ -75,10 +74,50 @@ describe('saveDesign', () => {
   })
   it('removes the row when an upload fails', async () => {
     const db = createFakePrisma()
+    const deleteObjects = vi.fn(async () => {})
     await expect(
-      saveDesign(db, { shop: SHOP, productId: 'p', front: {}, back: {}, files: { a: { bytes: Buffer.alloc(1), contentType: 'x' } }, putObject: async () => { throw new Error('s3 down') } }),
+      saveDesign(db, { shop: SHOP, productId: 'p', front: {}, back: {}, files: { a: { bytes: Buffer.alloc(1), contentType: 'x' } }, putObject: async () => { throw new Error('s3 down') }, deleteObjects }),
     ).rejects.toThrow('s3 down')
     expect(db.engraveDesign.rows).toHaveLength(0)
+  })
+
+  it('deletes the files already uploaded (the shopper photo first) before the row when a later upload fails', async () => {
+    const db = createFakePrisma()
+    const order = []
+    const put = vi.fn(async (key) => {
+      if (key.endsWith('front.svg')) throw new Error('s3 down')
+      order.push(`put ${key}`)
+    })
+    const deleteObjects = vi.fn(async (prefix) => {
+      order.push(`delete ${prefix} rows=${db.engraveDesign.rows.length}`)
+    })
+    const files = {
+      'front.orig': { bytes: Buffer.from('photo'), contentType: 'image/jpeg' },
+      'front.svg': { bytes: Buffer.from('<svg/>'), contentType: 'image/svg+xml' },
+    }
+    await expect(saveDesign(db, { shop: SHOP, productId: 'p', front: {}, back: {}, files, putObject: put, deleteObjects })).rejects.toThrow('s3 down')
+    expect(order).toHaveLength(2)
+    expect(order[0]).toMatch(/^put engrave\/a\.myshopify\.com\/[^/]+\/front\.orig$/)
+    const id = order[0].split('/')[2]
+    // the whole design prefix goes, while the row still exists, then the row
+    expect(order[1]).toBe(`delete engrave/${SHOP}/${id}/ rows=1`)
+    expect(db.engraveDesign.rows).toHaveLength(0)
+  })
+
+  it('keeps the upload error (not a cleanup error) and still removes the row', async () => {
+    const db = createFakePrisma()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(
+      saveDesign(db, {
+        shop: SHOP, productId: 'p', front: {}, back: {},
+        files: { a: { bytes: Buffer.alloc(1), contentType: 'x' } },
+        putObject: async () => { throw new Error('s3 down') },
+        deleteObjects: async () => { throw new Error('delete failed too') },
+      }),
+    ).rejects.toThrow('s3 down')
+    expect(db.engraveDesign.rows).toHaveLength(0)
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('delete failed too'))
+    log.mockRestore()
   })
 })
 
@@ -191,61 +230,52 @@ describe('cleanupDesigns', () => {
   })
 })
 
-describe('purgeShopTemplates', () => {
-  it("deletes the shop's template photos before its template rows, leaving other shops", async () => {
+describe('purgeShopEngraving', () => {
+  it("deletes everything under engrave/<shop>/ once, before the shop's design and template rows, leaving other shops", async () => {
     const db = createFakePrisma()
+    await seed(db, {})
+    await seed(db, {})
+    await seed(db, { shop: 'b.myshopify.com' })
     const piece = { shape: 'circle', outerWmm: 30, outerHmm: 30, areaWmm: 26, areaHmm: 26 }
     for (const [shop, productId] of [[SHOP, 'gid://shopify/Product/1'], [SHOP, 'gid://shopify/Product/2'], ['b.myshopify.com', 'gid://shopify/Product/3']]) {
       await db.engraveTemplate.upsert({ where: { shop_productId: { shop, productId } }, create: { shop, productId, ...piece }, update: {} })
     }
     const order = []
     const deleteObjects = vi.fn(async (prefix) => {
-      order.push(`files ${prefix} rows=${db.engraveTemplate.rows.length}`)
+      order.push(`files ${prefix} designs=${db.engraveDesign.rows.length} templates=${db.engraveTemplate.rows.length}`)
     })
-    expect(await purgeShopTemplates(db, SHOP, deleteObjects)).toEqual({ deleted: 2 })
-    expect(order).toEqual([`files engrave/${SHOP}/templates/ rows=3`])
+    // also covers files no row points at (a half-saved design, a stray template photo)
+    expect(await purgeShopEngraving(db, SHOP, deleteObjects)).toEqual({ designs: 2, templates: 2 })
+    expect(order).toEqual([`files engrave/${SHOP}/ designs=3 templates=3`])
+    expect(db.engraveDesign.rows.map((r) => r.shop)).toEqual(['b.myshopify.com'])
     expect(db.engraveTemplate.rows.map((r) => r.shop)).toEqual(['b.myshopify.com'])
   })
 
-  it('keeps the rows when the photos cannot be deleted', async () => {
+  it('keeps every row when the files cannot be deleted', async () => {
     const db = createFakePrisma()
+    await seed(db, {})
     await db.engraveTemplate.upsert({
       where: { shop_productId: { shop: SHOP, productId: 'p' } },
       create: { shop: SHOP, productId: 'p', shape: 'bar', outerWmm: 1, outerHmm: 1, areaWmm: 1, areaHmm: 1 },
       update: {},
     })
-    await expect(purgeShopTemplates(db, SHOP, async () => { throw new Error('s3 down') })).rejects.toThrow('s3 down')
+    await expect(purgeShopEngraving(db, SHOP, async () => { throw new Error('s3 down') })).rejects.toThrow('s3 down')
+    expect(db.engraveDesign.rows).toHaveLength(1)
     expect(db.engraveTemplate.rows).toHaveLength(1)
   })
 
-  it('refuses an empty shop before touching storage or rows', async () => {
-    const db = createFakePrisma()
-    const deleteObjects = vi.fn()
-    const deleteMany = vi.spyOn(db.engraveTemplate, 'deleteMany')
-    for (const bad of [undefined, '', null, 42]) {
-      await expect(purgeShopTemplates(db, bad, deleteObjects)).rejects.toThrow(TypeError)
-    }
-    expect(deleteObjects).not.toHaveBeenCalled()
-    expect(deleteMany).not.toHaveBeenCalled()
-  })
-})
-
-describe('purgeShopDesigns', () => {
-  it("deletes only that shop's designs and their objects", async () => {
-    const db = createFakePrisma()
-    const mine = await seed(db, {})
-    await seed(db, { shop: 'b.myshopify.com' })
-    const deleteObjects = vi.fn(async () => {})
-    await purgeShopDesigns(db, SHOP, deleteObjects)
-    expect(deleteObjects).toHaveBeenCalledTimes(1)
-    expect(deleteObjects).toHaveBeenCalledWith(`engrave/${SHOP}/${mine.id}/`)
-    expect(db.engraveDesign.rows.map((r) => r.shop)).toEqual(['b.myshopify.com'])
-  })
-  it('refuses an empty shop (would match every tenant)', async () => {
+  it('refuses an empty or path-like shop before touching storage or rows', async () => {
     const db = createFakePrisma()
     await seed(db, {})
-    await expect(purgeShopDesigns(db, undefined, async () => {})).rejects.toThrow(TypeError)
-    await expect(purgeShopDesigns(db, '', async () => {})).rejects.toThrow(TypeError)
+    const deleteObjects = vi.fn()
+    const designs = vi.spyOn(db.engraveDesign, 'deleteMany')
+    const templates = vi.spyOn(db.engraveTemplate, 'deleteMany')
+    for (const bad of [undefined, '', null, 42, '../x', 'a.myshopify.com/../b']) {
+      await expect(purgeShopEngraving(db, bad, deleteObjects)).rejects.toThrow(TypeError)
+    }
+    expect(deleteObjects).not.toHaveBeenCalled()
+    expect(designs).not.toHaveBeenCalled()
+    expect(templates).not.toHaveBeenCalled()
     expect(db.engraveDesign.rows).toHaveLength(1)
   })
 })

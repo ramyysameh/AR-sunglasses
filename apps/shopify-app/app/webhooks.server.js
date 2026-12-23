@@ -1,5 +1,5 @@
 import { deleteModelGlb, deletePrefix } from './storage.server.js'
-import { purgeShopDesigns, purgeShopTemplates } from './engraveStore.server.js'
+import { purgeShopEngraving } from './engraveStore.server.js'
 import { deleteShopMcpData } from './mcpAuth.server.js'
 
 /**
@@ -52,12 +52,11 @@ export async function purgeShopData(prisma, shop) {
     if (glbRef) await deleteModelGlb(glbRef)
   }
 
-  // Custom-engraving designs: files under engrave/<shop>/<id>/ go before their
-  // rows (purgeShopDesigns keeps that order and guards an empty shop).
-  await purgeShopDesigns(prisma, shop, deletePrefix)
-  // Custom-engraving product templates: their photos (engrave/<shop>/templates/,
-  // a real person on the model photo) go before the rows, same guard.
-  await purgeShopTemplates(prisma, shop, deletePrefix)
+  // Custom engraving: every file under engrave/<shop>/ (designs, shopper photos,
+  // template photos, and files of half-saved designs no row points at) goes in
+  // one prefix delete before the design and template rows (purgeShopEngraving
+  // keeps that order and guards an empty shop).
+  await purgeShopEngraving(prisma, shop, deletePrefix)
 
   // FreeModelClaim is intentionally NOT deleted. It records that this shop
   // domain already had its one free AI model (shop domain + timestamps only, no
