@@ -9,6 +9,7 @@ import {
   listDesigns,
   cleanupDesigns,
   purgeShopDesigns,
+  deleteDesign,
 } from '../app/engraveStore.server.js'
 
 const SHOP = 'a.myshopify.com'
@@ -100,6 +101,55 @@ describe('markInCart / flags / list', () => {
     expect(list.map((d) => d.id)).toEqual([a.id])
     expect(await listDesigns(db, { shop: SHOP, q: 'aaaa' })).toHaveLength(1)
     expect(await listDesigns(db, { shop: SHOP, q: 'zzzz' })).toHaveLength(0)
+  })
+})
+
+describe('setDesignFlags status rules', () => {
+  it('refuses a status outside preview | in_cart | done', async () => {
+    const db = createFakePrisma()
+    const a = await seed(db, { status: 'in_cart' })
+    await expect(setDesignFlags(db, { shop: SHOP, id: a.id, status: 'shipped' })).rejects.toMatchObject({ code: 'BAD_STATUS' })
+    expect(db.engraveDesign.rows[0].status).toBe('in_cart')
+  })
+
+  it('setting in_cart on a design with no inCartAt stamps it now; an existing date is kept', async () => {
+    const db = createFakePrisma()
+    const a = await seed(db, { status: 'preview' })
+    const b = await seed(db, { status: 'done', inCartAt: ago(10) })
+    expect(await setDesignFlags(db, { shop: SHOP, id: a.id, status: 'in_cart', now })).toBe(true)
+    expect(await setDesignFlags(db, { shop: SHOP, id: b.id, status: 'in_cart', now })).toBe(true)
+    expect(db.engraveDesign.rows.find((r) => r.id === a.id).inCartAt).toEqual(now)
+    expect(db.engraveDesign.rows.find((r) => r.id === b.id).inCartAt).toEqual(ago(10))
+  })
+})
+
+describe('deleteDesign', () => {
+  it("deletes the design's files before its row, only within the shop", async () => {
+    const db = createFakePrisma()
+    const a = await seed(db, { status: 'in_cart' })
+    const order = []
+    const deleteObjects = vi.fn(async (prefix) => {
+      order.push(`files ${prefix} rows=${db.engraveDesign.rows.length}`)
+    })
+    expect(await deleteDesign(db, { shop: 'b.myshopify.com', id: a.id, deleteObjects })).toBe(false)
+    expect(deleteObjects).not.toHaveBeenCalled()
+    expect(await deleteDesign(db, { shop: SHOP, id: a.id, deleteObjects })).toBe(true)
+    expect(order).toEqual([`files engrave/${SHOP}/${a.id}/ rows=1`])
+    expect(db.engraveDesign.rows).toHaveLength(0)
+  })
+
+  it('keeps the row when the files cannot be deleted', async () => {
+    const db = createFakePrisma()
+    const a = await seed(db, { status: 'done' })
+    const deleteObjects = vi.fn(async () => {
+      throw new Error('s3 down')
+    })
+    await expect(deleteDesign(db, { shop: SHOP, id: a.id, deleteObjects })).rejects.toThrow('s3 down')
+    expect(db.engraveDesign.rows).toHaveLength(1)
+  })
+
+  it('refuses an empty shop', async () => {
+    await expect(deleteDesign(createFakePrisma(), { shop: '', id: 'x', deleteObjects: vi.fn() })).rejects.toThrow(TypeError)
   })
 })
 

@@ -11,12 +11,14 @@ import { embedOffWarning, withEmbedActive } from '../workspaceState.js'
 import prisma from '../db.server'
 import { aiGenerationEnabled, getAllowance } from '../generations.server'
 import { handlePhotoTryonAction, loadPhotoTryonPanel } from '../photoTryonControls.server'
+import { loadEngravingPanel } from '../engraveTemplates.server'
 import { AddTryOnFlow, isReady as isReadyModel } from '../components/AddTryOnFlow'
 import AiModelFlow, { MAX_PRODUCTS } from '../components/AiModelFlow'
 import ModelFitReview from '../components/ModelFitReview'
 import { useMarkFitReviewed } from '../components/useMarkFitReviewed'
 import ModelPicker from '../components/ModelPicker'
 import PhotoTryonCard from '../components/PhotoTryonCard'
+import EngravingCard from '../components/EngravingCard'
 import PlanUsage from '../components/PlanUsage'
 import IntroPlanBanner from '../components/IntroPlanBanner'
 import PreviewPanel from '../components/PreviewPanel'
@@ -92,7 +94,14 @@ export const loader = async ({ request }) => {
   } catch (error) {
     console.error('photo try-on panel failed to load', error)
   }
-  return { ...workspace, aiModels, photoTryon }
+  // Same for custom engraving: null (no card) unless the shop has it.
+  let engraving = null
+  try {
+    engraving = await loadEngravingPanel({ db: prisma, admin, shop: session.shop })
+  } catch (error) {
+    console.error('engraving panel failed to load', error)
+  }
+  return { ...workspace, aiModels, photoTryon, engraving }
 }
 
 export const action = async ({ request }) => {
@@ -460,6 +469,7 @@ export default function Workspace() {
             allowance, hence showBalance={false}. */}
         {data.aiModels && <AiModelFlow initialAllowance={data.aiModels} showBalance={false} maxProducts={data.usage?.planName === 'Preview' ? 1 : MAX_PRODUCTS} />}
         <PhotoTryonCard panel={data.photoTryon} />
+        <EngravingCard panel={data.engraving} />
         {data.paid !== false && <AgentListingControl listed={data.listedInAgentSearch ?? null} />}
         {hasOperations && (
           <>

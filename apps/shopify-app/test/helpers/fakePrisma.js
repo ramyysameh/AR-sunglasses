@@ -53,7 +53,7 @@ function checkOrderBy(orderBy) {
 // Prisma ignores undefined fields; operator objects ({ increment: 1 }) are not
 // modelled, so refuse them. Arrays (photoRefs) and Json columns (calibration)
 // are stored as-is.
-const JSON_FIELDS = ['calibration', 'front', 'back']
+const JSON_FIELDS = ['calibration', 'front', 'back', 'modelEllipse', 'closeupMark']
 function checkedData(data, method) {
   const out = {}
   for (const [key, value] of Object.entries(data ?? {})) {
@@ -257,9 +257,50 @@ export function createFakePrisma() {
       return { count }
     },
   }
+  // Custom-engraving templates (engraveTemplates.server.js): one row per
+  // (shop, productId). findUnique / upsert / update take the compound
+  // { shop_productId: { shop, productId } } key, as Prisma does.
+  const templates = []
+  const templateDefaults = {
+    holeDmm: null, holeOffsetMm: null, border: 'none', includeOutline: true, mirror: false, hairlineMm: 0.1,
+    rimFontMm: 2.6, backOptionName: null, backEngravedValue: null, backBlankValue: null, modelPhotoRef: null,
+    modelEllipse: null, closeupPhotoRef: null, closeupMark: null, enabled: false,
+  }
+  const compoundKey = (where, method) => {
+    const key = where?.shop_productId
+    if (Object.keys(where ?? {}).length !== 1 || !key) throw unsupported(`engraveTemplate.${method} where ${JSON.stringify(Object.keys(where ?? {}))}`)
+    return key
+  }
+  const findTemplate = ({ shop, productId }) => templates.find((row) => row.shop === shop && row.productId === productId)
+  const engraveTemplate = {
+    rows: templates,
+    async findUnique({ where }) {
+      return copy(findTemplate(compoundKey(where, 'findUnique')))
+    },
+    async findMany({ where } = {}) {
+      return templates.filter((row) => matches(row, where)).map(copy)
+    },
+    async upsert({ where, create, update }) {
+      const existing = findTemplate(compoundKey(where, 'upsert'))
+      if (existing) {
+        Object.assign(existing, checkedData(update, 'engraveTemplate.upsert'), { updatedAt: new Date() })
+        return copy(existing)
+      }
+      const row = { id: randomUUID(), ...templateDefaults, ...checkedData(create, 'engraveTemplate.upsert'), updatedAt: new Date() }
+      templates.push(row)
+      return copy(row)
+    },
+    async update({ where, data }) {
+      const row = findTemplate(compoundKey(where, 'update'))
+      if (!row) throw new Error('fakePrisma: no engraveTemplate row')
+      Object.assign(row, checkedData(data, 'engraveTemplate.update'), { updatedAt: new Date() })
+      return copy(row)
+    },
+  }
   const prisma = {
     modelGeneration,
     engraveDesign,
+    engraveTemplate,
     engraveAttempt,
     modelAsset,
     freeModelClaim,

@@ -2,19 +2,20 @@ import { Outlet, useLoaderData, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider } from "@shopify/shopify-app-react-router/react";
 import { authenticate } from "../shopify.server";
+import { engraveEnabled } from "../engraveGate.server";
 
 export const loader = async ({ request }) => {
   // Every installed shop gets the admin. A shop with no subscription runs on
   // the Preview tier (billing.server getAdminPlan) rather than being sent to
   // Shopify's pricing page; the Workspace loader reports `paid`/`pricingUrl`.
-  await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
 
   // eslint-disable-next-line no-undef
-  return { apiKey: process.env.SHOPIFY_API_KEY || "" };
+  return { apiKey: process.env.SHOPIFY_API_KEY || "", engrave: engraveEnabled(session?.shop) };
 };
 
 export default function App() {
-  const { apiKey } = useLoaderData();
+  const { apiKey, engrave } = useLoaderData();
 
   // NOTE for the "Choose a plan" control (Workspace, unpaid shops): the pricing
   // page is an admin URL that cannot be embedded in this app's iframe, so it
@@ -31,6 +32,8 @@ export default function App() {
             out of the menu list: the app's name in the sidebar already goes here. */}
         <s-link href="/app" rel="home">Workspace</s-link>
         <s-link href="/app/models">Models</s-link>
+        {/* Custom engraving shops only (ENGRAVE_SHOPS). */}
+        {engrave && <s-link href="/app/designs">Custom designs</s-link>}
         <s-link href="/app/tutorial">Tutorial</s-link>
         <s-link href="/app/additional">Help</s-link>
       </s-app-nav>

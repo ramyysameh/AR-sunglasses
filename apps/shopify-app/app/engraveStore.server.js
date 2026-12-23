@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { putObject, presignGet, deletePrefix } from './storage.server.js'
+import { tagged } from './errors.server.js'
 
 /**
  * Custom engraving designs: Postgres row (EngraveDesign) + private S3 files
@@ -89,14 +90,41 @@ export async function markInCart(db, { shop, id, token, variantId, now = new Dat
   return count > 0
 }
 
-export async function setDesignFlags(db, { shop, id, status, keep }) {
+export const DESIGN_STATUSES = ['preview', 'in_cart', 'done']
+
+/**
+ * Merchant flags on one of the shop's designs. A status outside
+ * preview | in_cart | done is refused (BAD_STATUS). Setting in_cart on a design
+ * that never had an inCartAt stamps it `now`, so its retention clock starts.
+ */
+export async function setDesignFlags(db, { shop, id, status, keep, now = new Date() }) {
   requireShop(shop)
+  if (status !== undefined && !DESIGN_STATUSES.includes(status)) throw tagged('BAD_STATUS', `unknown design status: ${status}`)
+  if (!id || typeof id !== 'string') return false
   const data = {}
   if (status !== undefined) data.status = status
-  if (keep !== undefined) data.keep = keep
+  if (keep !== undefined) data.keep = Boolean(keep)
   if (!Object.keys(data).length) return false
   const { count } = await db.engraveDesign.updateMany({ where: { id, shop }, data })
+  if (count > 0 && status === 'in_cart') {
+    await db.engraveDesign.updateMany({ where: { id, shop, inCartAt: null }, data: { inCartAt: now } })
+  }
   return count > 0
+}
+
+/**
+ * Delete one of the shop's designs: its files first, then the row, so a
+ * storage failure leaves the row (and the files) for another try. False when
+ * the design isn't this shop's.
+ */
+export async function deleteDesign(db, { shop, id, deleteObjects = deletePrefix }) {
+  requireShop(shop)
+  if (!id || typeof id !== 'string') return false
+  const design = await db.engraveDesign.findUnique({ where: { id } })
+  if (!design || design.shop !== shop) return false
+  await deleteObjects(designPrefix(shop, id))
+  await db.engraveDesign.delete({ where: { id } })
+  return true
 }
 
 export async function listDesigns(db, { shop, status = ['in_cart', 'done'], q, cursor, take = 50 }) {
