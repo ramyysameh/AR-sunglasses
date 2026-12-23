@@ -95,6 +95,24 @@ describe('renderLineArt', () => {
     expect(out.toString()).toBe('PNGBYTES')
   })
 
+  it('reports a returned call as billed even when the response has no usage field', async () => {
+    setPhotoClient({ images: { edit: async () => ({ data: [{ b64_json: Buffer.from('PNG').toString('base64') }] }) } })
+    const onUsage = vi.fn()
+    await renderLineArt({ photo: fx('tiny.png'), kind: 'person', onUsage })
+    expect(onUsage).toHaveBeenCalledTimes(1)
+    expect(onUsage).toHaveBeenCalledWith(null, PHOTO_MODEL)
+    // a returned call with no image still billed
+    setPhotoClient({ images: { edit: async () => ({ data: [] }) } })
+    const again = vi.fn()
+    await expect(renderLineArt({ photo: fx('tiny.png'), kind: 'person', onUsage: again })).rejects.toMatchObject({ code: 'AI_FAILED' })
+    expect(again).toHaveBeenCalledWith(null, PHOTO_MODEL)
+    // a thrown call never reports
+    setPhotoClient({ images: { edit: async () => { throw new Error('boom') } } })
+    const never = vi.fn()
+    await expect(renderLineArt({ photo: fx('tiny.png'), kind: 'person', onUsage: never })).rejects.toBeTruthy()
+    expect(never).not.toHaveBeenCalled()
+  })
+
   it('has distinct prompts and rejects an unknown kind', async () => {
     expect(LINE_ART_PROMPTS.person).not.toBe(LINE_ART_PROMPTS.logo)
     fakeClient()

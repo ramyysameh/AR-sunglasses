@@ -47,7 +47,11 @@ Fidelity: keep the geometry, proportions and every letter and number of the orig
 Subject only: draw just the logo or emblem itself, remove the car, surface, wall or any other background, and centre it with a small white margin.`,
 }
 
-/** One images.edit call: photo in, line-art PNG out. */
+/**
+ * One images.edit call: photo in, line-art PNG out. onUsage(usage | null,
+ * model) is called whenever the call returned (no throw): a returned call is
+ * billed whether or not the response carries a usage field.
+ */
 export async function renderLineArt({ photo, kind, onUsage }) {
   const prompt = LINE_ART_PROMPTS[kind]
   if (!prompt) throw tagged('BAD_KIND', `unknown line-art kind: ${kind}`)
@@ -68,7 +72,7 @@ export async function renderLineArt({ photo, kind, onUsage }) {
     if (isRefusal(error)) throw tagged('PHOTO_REFUSED', error.message)
     throw tagged('AI_FAILED', error?.message ?? String(error))
   }
-  if (onUsage && response?.usage) await onUsage(response.usage, PHOTO_MODEL)
+  if (onUsage) await onUsage(response?.usage ?? null, PHOTO_MODEL)
   const b64 = response?.data?.[0]?.b64_json
   if (!b64) throw tagged('AI_FAILED', 'no image in response')
   return Buffer.from(b64, 'base64')

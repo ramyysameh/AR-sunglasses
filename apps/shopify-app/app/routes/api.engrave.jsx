@@ -14,7 +14,7 @@ import { svgToPdf, twoFacePdf } from '../engraveFiles.server'
 import { renderCloseUp, renderOnModel } from '../engravePreview.server'
 import { pickVariant } from '../engraveVariant.server'
 import { saveDesign, presignDesignFile, markInCart, getDesignByToken } from '../engraveStore.server'
-import { getTemplate } from '../engraveTemplates.server'
+import { getTemplate, isSetupComplete } from '../engraveTemplates.server'
 import { MAX_PHOTO_BYTES, getObjectBytes } from '../storage.server'
 
 // Public storefront API for custom engraving. The designer page
@@ -56,6 +56,7 @@ const STATUS = {
   BAD_REQUEST: 400,
   BAD_DESIGN: 400,
   BAD_PHOTO: 400,
+  PHOTO_TOO_BIG: 413,
   VARIANT_NOT_FOUND: 400,
   NOT_ENABLED: 403,
   NOT_SET_UP: 404,
@@ -82,6 +83,7 @@ const MESSAGES = {
   BAD_REQUEST: 'Something went wrong. Reload the page and try again.',
   BAD_DESIGN: 'Something went wrong with your design. Reload the page and try again.',
   BAD_PHOTO: 'Use a JPG, PNG or WebP photo under 10 MB.',
+  PHOTO_TOO_BIG: 'This photo is too large. Use a photo under 10 MB.',
   VARIANT_NOT_FOUND: 'This option is no longer available. Reload the page and try again.',
   NOT_ENABLED: 'Custom engraving is not available for this store.',
   NOT_SET_UP: 'Custom engraving is not available for this product.',
@@ -171,7 +173,7 @@ function parseFace(side, raw) {
 /** The uploaded photo for a photo face: size-checked before reading, type-sniffed after. */
 async function readPhoto(file) {
   if (!file || typeof file.arrayBuffer !== 'function') return { code: 'BAD_DESIGN' }
-  if (file.size > MAX_PHOTO_BYTES) return { code: 'BAD_PHOTO', status: 413 }
+  if (file.size > MAX_PHOTO_BYTES) return { code: 'PHOTO_TOO_BIG' }
   const bytes = Buffer.from(await file.arrayBuffer())
   const type = sniffImageType(bytes)
   if (!type) return { code: 'BAD_PHOTO' }
@@ -185,8 +187,9 @@ async function servable(shop) {
   return isServable(await getShopSubscription(db, shop), new Date())
 }
 
-const setUp = (t) =>
-  Boolean(t?.enabled && t.modelPhotoRef && t.modelEllipse && t.closeupPhotoRef && t.closeupMark)
+// Switched on AND complete by the same rule the merchant's "turn on" uses: a
+// photo replaced while on leaves an unplaced mark, which must not be served.
+const setUp = (t) => Boolean(t?.enabled && isSetupComplete(t))
 
 // price and the shop currency only label the designer page's "Add to cart"
 // button (the iframe can't read the theme's price); Shopify sets the real price
@@ -291,7 +294,7 @@ export const action = async ({ request }) => {
     })
   }
   if (request.method !== 'POST') return fail('BAD_REQUEST', 405)
-  if (Number(request.headers.get('content-length')) > MAX_BODY_BYTES) return fail('BAD_PHOTO', 413)
+  if (Number(request.headers.get('content-length')) > MAX_BODY_BYTES) return fail('PHOTO_TOO_BIG')
 
   let form
   try {
@@ -422,9 +425,16 @@ async function previewStep({ request, form, shop }) {
         const png = await renderLineArt({
           photo: normalised[i].bytes,
           kind: faces[side].photoKind,
+          // Called whenever the OpenAI call returned: that is what billed.
+          // The usage row is bookkeeping: its failure must not fail a paid render.
           onUsage: async (usage, model) => {
             billed[i] = true
-            await recordOpenAiUsage(db, { shop, feature: 'engrave', model, ref: `engrave:${attemptIds[i]}`, usage })
+            if (!usage) return
+            try {
+              await recordOpenAiUsage(db, { shop, feature: 'engrave', model, ref: `engrave:${attemptIds[i]}`, usage })
+            } catch (error) {
+              console.error('engrave: could not record OpenAI usage', shop, error?.message ?? error)
+            }
           },
         })
         return { png, traced: await traceToPaths(await toBitmap(png)) }
@@ -480,7 +490,10 @@ async function previewStep({ request, form, shop }) {
     files['preview-front.jpg'] = { bytes: frontJpg, contentType: 'image/jpeg' }
     files['preview-back.jpg'] = { bytes: backJpg, contentType: 'image/jpeg' }
 
-    const design = await saveDesign(db, { shop, productId, variantId, front: faces.front, back: faces.back, files })
+    // The original upload is stored as sent (JPEG, PNG or WebP): its type goes
+    // on the face so the workshop download gets the right file extension.
+    const withType = (side) => (photos[side] ? { ...faces[side], photoType: photos[side].type } : faces[side])
+    const design = await saveDesign(db, { shop, productId, variantId, front: withType('front'), back: withType('back'), files })
     const link = (name) => presignDesignFile({ shop, id: design.id, name, expiresIn: PREVIEW_URL_SECONDS })
     const [model, front, back] = await Promise.all([
       link('preview-model.jpg'),

@@ -60,6 +60,7 @@ vi.mock('../app/billing.server.js', () => ({
 }))
 vi.mock('../app/openAiUsage.server.js', () => ({
   recordOpenAiUsage: async (_db, row) => {
+    if (h.usageError) throw h.usageError
     h.usage.push(row)
   },
 }))
@@ -75,7 +76,8 @@ vi.mock('../app/engraveGate.server.js', async (importOriginal) => ({
     h.released.push(...ids)
   },
 }))
-vi.mock('../app/engraveTemplates.server.js', () => ({
+vi.mock('../app/engraveTemplates.server.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   getTemplate: async () => h.template,
 }))
 vi.mock('../app/engraveLineArt.server.js', () => ({
@@ -92,7 +94,7 @@ vi.mock('../app/engraveLineArt.server.js', () => ({
     h.peak = Math.max(h.peak, h.inFlight)
     await new Promise((r) => setTimeout(r, 5))
     h.inFlight--
-    await onUsage?.({ input_tokens: 1 }, 'model-x')
+    await onUsage?.(h.renderUsage === undefined ? { input_tokens: 1 } : h.renderUsage, 'model-x')
     return Buffer.from(`lineart-${kind}-${n}`)
   },
   toBitmap: async (png) => {
@@ -249,6 +251,8 @@ beforeEach(() => {
     design: { id: 'design-1', shop: SHOP, token: 'tok-123', variantId: 'gid://shopify/ProductVariant/2', status: 'preview' },
     markCalls: [],
     usage: [],
+    renderUsage: undefined,
+    usageError: null,
     objects: new Map([
       ['engrave/luly/templates/123/model.jpg', Buffer.from('MODELPHOTO')],
       ['engrave/luly/templates/123/closeup.jpg', Buffer.from('CLOSEUPPHOTO')],
@@ -292,6 +296,17 @@ describe('POST /api/engrave step=preview: gates', () => {
     res = await post()
     expect(res.status).toBe(404)
     expect(h.reserveCalls).toEqual([])
+  })
+
+  it('answers 404 NOT_SET_UP for an enabled template whose new photo is not marked yet', async () => {
+    // replaceTemplatePhoto leaves { photoW, photoH } until the merchant marks the new photo
+    h.template = circle({ closeupMark: { photoW: 800, photoH: 600 } })
+    const res = await post()
+    expect(res.status).toBe(404)
+    expect((await res.json()).code).toBe('NOT_SET_UP')
+    expect(h.reserveCalls).toEqual([])
+    h.template = circle({ modelEllipse: { photoW: 800, photoH: 600 } })
+    expect((await get()).status).toBe(404)
   })
 
   it.each([
@@ -359,14 +374,25 @@ describe('POST /api/engrave step=preview: design validation', () => {
     expect(h.renders).toEqual([])
   })
 
-  it('rejects a frontPhoto of 11 MB with 413 BAD_PHOTO before decoding it', async () => {
+  it('rejects a frontPhoto of 11 MB with 413 PHOTO_TOO_BIG before decoding it', async () => {
     const big = new Uint8Array(11 * 1024 * 1024)
     big.set(JPEG)
     const res = await post({ front: PHOTO_PERSON }, { photos: { frontPhoto: big } })
     expect(res.status).toBe(413)
-    expect((await res.json()).code).toBe('BAD_PHOTO')
+    expect((await res.json()).code).toBe('PHOTO_TOO_BIG')
     expect(h.normalised).toEqual([])
     expect(h.reserveCalls).toEqual([])
+  })
+
+  it('refuses a body over two photos unread with 413 PHOTO_TOO_BIG', async () => {
+    const request = new Request('https://app.test/api/engrave', {
+      method: 'POST',
+      body: 'x',
+      headers: { 'content-length': String(30 * 1024 * 1024) },
+    })
+    const res = await action({ request })
+    expect(res.status).toBe(413)
+    expect((await res.json()).code).toBe('PHOTO_TOO_BIG')
   })
 
   it('rejects a photo that is not an image with 400 BAD_PHOTO', async () => {
@@ -457,6 +483,15 @@ describe('POST /api/engrave step=preview: photo designs', () => {
     h.variants = OPTION_VARIANTS
   })
 
+  it("records each original upload's type on its face, for the workshop's download name", async () => {
+    const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const res = await post({ front: PHOTO_PERSON, back: { ...PHOTO_LOGO } }, { photos: { frontPhoto: JPEG, backPhoto: PNG } })
+    expect(res.status).toBe(200)
+    expect(h.saved.front).toMatchObject({ kind: 'photo', photoType: 'image/jpeg' })
+    expect(h.saved.back).toMatchObject({ kind: 'photo', photoType: 'image/png' })
+    expect(h.saved.files['back.orig'].contentType).toBe('image/png')
+  })
+
   it('photo front + photo back: two line-art renders under one count-2 reservation', async () => {
     const res = await twoPhotos()
     expect(res.status).toBe(200)
@@ -528,6 +563,25 @@ describe('POST /api/engrave step=preview: photo designs', () => {
     expect((await res.json()).code).toBe('EMPTY_LINE_ART')
     expect(h.usage).toHaveLength(1)
     expect(h.released).toEqual([])
+  })
+
+  it('a render that returned without usage still counts as billed (Ruling R8), and records no usage row', async () => {
+    h.renderUsage = null
+    h.bitmapError = tag('EMPTY_LINE_ART')
+    const res = await post({ front: PHOTO_PERSON }, { photos: { frontPhoto: JPEG } })
+    expect(res.status).toBe(422)
+    expect(h.usage).toEqual([])
+    expect(h.released).toEqual([])
+  })
+
+  it('a failure to record usage is logged and does not fail the paid render', async () => {
+    h.usageError = new Error('usage table down')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await post({ front: PHOTO_PERSON }, { photos: { frontPhoto: JPEG } })
+    expect(res.status).toBe(200)
+    expect(h.released).toEqual([])
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('usage'), expect.anything(), expect.anything())
+    log.mockRestore()
   })
 
   it('checks the rim text before paying for AI (RIM_TOO_LONG 422 with maxChars)', async () => {

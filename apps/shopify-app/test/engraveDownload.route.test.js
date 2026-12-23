@@ -155,6 +155,20 @@ describe('GET /d/<token>/<file>', () => {
     expect((await getFile(TOKEN, 'both.pdf')).status).toBe(302)
   })
 
+  it('names original uploads <code>-<side>-original.<ext> by their stored type', async () => {
+    h.design = design({ front: { kind: 'photo', photoKind: 'person', photoType: 'image/png' }, back: { kind: 'photo', photoKind: 'logo', photoType: 'image/jpeg' } })
+    expect((await getFile(TOKEN, 'front.orig')).status).toBe(302)
+    expect((await getFile(TOKEN, 'back.orig')).status).toBe(302)
+    expect(h.presigns.map((p) => [p.name, p.filename])).toEqual([
+      ['front.orig', 'LU-7K2MX-front-original.png'],
+      ['back.orig', 'LU-7K2MX-back-original.jpg'],
+    ])
+    h.presigns.length = 0
+    h.design = design({ front: { kind: 'photo', photoKind: 'person', photoType: 'image/webp' } })
+    await getFile(TOKEN, 'front.orig')
+    expect(h.presigns[0].filename).toBe('LU-7K2MX-front-original.webp')
+  })
+
   it('404s originals for non-photo faces, serves them for photo faces', async () => {
     expect((await getFile(TOKEN, 'front.orig')).status).toBe(404)
     h.design = design({ front: { kind: 'photo', photoKind: 'logo' } })
