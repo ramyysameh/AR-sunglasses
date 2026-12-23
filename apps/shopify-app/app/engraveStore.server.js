@@ -65,11 +65,11 @@ export async function saveDesign(db, { shop, productId, variantId = null, front,
   return { id: row.id, token: row.token, code: row.code }
 }
 
-export async function presignDesignFile({ shop, id, name, expiresIn = 300, download = false }) {
+export async function presignDesignFile({ shop, id, name, expiresIn = 300, download = false, filename = name }) {
   requireShop(shop)
   return presignGet(`${designPrefix(shop, id)}${name}`, {
     expiresIn,
-    contentDisposition: download ? `attachment; filename="${name.replace(/[^\w.-]/g, '_')}"` : undefined,
+    contentDisposition: download ? `attachment; filename="${filename.replace(/[^\w.-]/g, '_')}"` : undefined,
   })
 }
 

@@ -1,7 +1,8 @@
 {
   "regions": ["fra1"],
   "crons": [
-    { "path": "/api/cron/catalog-sync", "schedule": "17 3 * * *" }
+    { "path": "/api/cron/catalog-sync", "schedule": "17 3 * * *" },
+    { "path": "/api/cron/engrave-cleanup", "schedule": "41 2 * * *" }
   ],
   "headers": [
     {
