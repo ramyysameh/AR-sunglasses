@@ -309,3 +309,69 @@ model CronCursor {
   value     String
   updatedAt DateTime @updatedAt
 }
+
+// Custom engraving (per-shop feature, ENGRAVE_SHOPS): one template per product
+// describing the engravable piece (disc/bar/plate) and the photos it is drawn
+// onto. Sizes are millimetres. `modelEllipse` / `closeupMark` are
+// {cx,cy,rx,ry,rot} in source-photo pixels.
+model EngraveTemplate {
+  id                String   @id @default(uuid())
+  shop              String
+  productId         String
+  shape             String // circle | bar | plate
+  outerWmm          Float
+  outerHmm          Float
+  areaWmm           Float
+  areaHmm           Float
+  holeDmm           Float?
+  holeOffsetMm      Float? // from top edge to hole centre
+  border            String   @default("none") // none | ring | double
+  includeOutline    Boolean  @default(true)
+  mirror            Boolean  @default(false)
+  hairlineMm        Float    @default(0.1)
+  rimFontMm         Float    @default(2.6)
+  backOptionName    String? // e.g. "Back"
+  backEngravedValue String?
+  backBlankValue    String?
+  modelPhotoRef     String?
+  modelEllipse      Json?
+  closeupPhotoRef   String?
+  closeupMark       Json? // outer edge of the piece
+  enabled           Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+
+  @@unique([shop, productId])
+}
+
+// A shopper's engraving design, addressed by an unguessable token (link) and a
+// short human code (shown on the order). Kept until the cleanup job removes
+// previews that never reached a cart; `keep` pins one.
+model EngraveDesign {
+  id        String    @id @default(uuid())
+  shop      String
+  productId String
+  variantId String?
+  token     String    @unique
+  code      String    @unique
+  front     Json
+  back      Json
+  status    String    @default("preview") // preview | in_cart | done
+  keep      Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  inCartAt  DateTime?
+
+  @@index([shop, status, createdAt])
+}
+
+// Engraving request counter for the daily limits (AI renders vs text-only
+// previews). clientKey is a salted hash of the shopper's IP; no raw IP stored.
+model EngraveAttempt {
+  id        String   @id @default(uuid())
+  shop      String
+  clientKey String
+  kind      String // ai | text
+  createdAt DateTime @default(now())
+
+  @@index([shop, createdAt])
+  @@index([clientKey, kind, createdAt])
+}

@@ -182,8 +182,29 @@ export function createFakePrisma() {
       return { count: hit.length }
     },
   }
+  // Per-shopper / per-shop attempt counter (engraveGate.server.js): count,
+  // createMany (rows may carry their own id) and deleteMany by filter.
+  const attempts = []
+  const engraveAttempt = {
+    rows: attempts,
+    async count({ where } = {}) {
+      return attempts.filter((row) => matches(row, where)).length
+    },
+    async createMany({ data }) {
+      const now = new Date()
+      for (const item of data) attempts.push({ id: randomUUID(), createdAt: now, ...checkedData(item, 'engraveAttempt.createMany') })
+      return { count: data.length }
+    },
+    async deleteMany({ where }) {
+      const keep = attempts.filter((row) => !matches(row, where))
+      const count = attempts.length - keep.length
+      attempts.splice(0, attempts.length, ...keep)
+      return { count }
+    },
+  }
   const prisma = {
     modelGeneration,
+    engraveAttempt,
     modelAsset,
     freeModelClaim,
     locks: [],
