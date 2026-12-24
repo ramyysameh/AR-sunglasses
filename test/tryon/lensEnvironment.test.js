@@ -1,15 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as THREE from 'three'
 
-const hoisted = vi.hoisted(() => ({ disposed: [], source: null }))
+const hoisted = vi.hoisted(() => ({ disposed: [], source: null, renders: [] }))
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal()
   class FakePMREMGenerator {
     compileEquirectangularShader() {}
-    fromEquirectangular(source) {
+    fromEquirectangular(source, into = null) {
       hoisted.source = source
-      return {
+      hoisted.renders.push({ source, into })
+      return into ?? {
         texture: { name: 'prefiltered-env' },
         dispose: () => hoisted.disposed.push('target'),
       }
@@ -27,6 +28,7 @@ describe('createLensEnvironment', () => {
   beforeEach(() => {
     hoisted.disposed = []
     hoisted.source = null
+    hoisted.renders = []
   })
 
   it('returns the prefiltered texture', () => {
@@ -42,6 +44,16 @@ describe('createLensEnvironment', () => {
     expect(hoisted.source.colorSpace).toBe(THREE.LinearSRGBColorSpace)
     expect(hoisted.source.mapping).toBe(THREE.EquirectangularReflectionMapping)
     expect(hoisted.source.type).toBe(THREE.FloatType)
+  })
+
+  it('redraws into the same texture, so everything already using it is right again', () => {
+    const env = createLensEnvironment({})
+    const { texture } = env
+    env.redraw()
+    expect(hoisted.renders).toHaveLength(2)
+    expect(hoisted.renders[1].source).toBe(hoisted.renders[0].source)
+    expect(hoisted.renders[1].into.texture).toBe(texture)
+    expect(env.texture).toBe(texture)
   })
 
   it('disposes all three GPU resources, not just the env texture', () => {

@@ -49,6 +49,23 @@ describe('RenderLoop model lifecycle', () => {
     expect(loop.glassesRoot.position.toArray()).toEqual([0, 0, 0])
   })
 
+  it('redraws the reflections when the browser gives the graphics back, or the glasses stay flat grey', () => {
+    const loop = Object.create(RenderLoop.prototype)
+    loop.canvas = new EventTarget()
+    loop.lensEnvironment = { redraw: vi.fn(), dispose: vi.fn() }
+    loop.rafId = null
+    loop._watchGraphics()
+    loop.canvas.dispatchEvent(new Event('webglcontextrestored'))
+    loop.canvas.dispatchEvent(new Event('webglcontextrestored'))
+    const { redraw } = loop.lensEnvironment
+    expect(redraw).toHaveBeenCalledTimes(2)
+
+    // A retry starts a new loop on this same canvas; the old one must keep out of it.
+    loop.dispose()
+    loop.canvas.dispatchEvent(new Event('webglcontextrestored'))
+    expect(redraw).toHaveBeenCalledTimes(2)
+  })
+
   it('hands the canvas back clean for a retry', () => {
     const loop = Object.create(RenderLoop.prototype)
     const renderer = { resetState: vi.fn(), dispose: vi.fn() }

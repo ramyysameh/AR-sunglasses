@@ -40,6 +40,14 @@ export function createLensEnvironment(renderer, options = {}) {
 
   return {
     texture: target.texture,
+    /**
+     * Draws it again, into the same texture. The browser can take the graphics
+     * memory away and give it back empty; three.js restores what it was given,
+     * but not what was drawn on the GPU, as this was.
+     */
+    redraw() {
+      generator.fromEquirectangular(source, target)
+    },
     dispose() {
       source.dispose()
       target.dispose()

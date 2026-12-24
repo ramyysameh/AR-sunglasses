@@ -189,6 +189,7 @@ export class RenderLoop {
       sunElevationDeg: this.lensReflection.sunElevationDeg,
     })
     this.lensEnvMap = this.lensEnvironment.texture
+    this._watchGraphics()
 
     this.scene = new THREE.Scene()
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.01, 100)
@@ -223,6 +224,15 @@ export class RenderLoop {
     this._installProbe()
 
     return this
+  }
+
+  /**
+   * Must run after the renderer is created: three.js listens for the same event,
+   * and has to have set its own state up again first.
+   */
+  _watchGraphics() {
+    this._onGraphicsRestored = () => this.lensEnvironment?.redraw()
+    this.canvas.addEventListener('webglcontextrestored', this._onGraphicsRestored)
   }
 
   setFilters(positionFilter, rotationFilter) {
@@ -1411,6 +1421,7 @@ export class RenderLoop {
 
   dispose() {
     this.stop()
+    this.canvas?.removeEventListener('webglcontextrestored', this._onGraphicsRestored)
     this.contactShadow?.dispose()
     this.contactShadow = null
     this.lensFilter?.dispose()
