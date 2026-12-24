@@ -1,6 +1,6 @@
 import { calibrateUpload } from './calibration.server.js'
 import { saveModelGlb, readModelGlb, deleteModelGlb } from './storage.server.js'
-import { fetchRemoteGlb, assertAllowedGlbUrl, MAX_GLB_BYTES } from './remoteGlb.server.js'
+import { fetchRemoteGlb, assertAllowedGlbUrl, storeNumberOf, MAX_GLB_BYTES } from './remoteGlb.server.js'
 import { tagged } from './errors.server.js'
 
 // Task 5 core pipeline (HTTP-free, so it's testable without the admin UI):
@@ -132,11 +132,34 @@ export async function listMappings(prisma, shop) {
 // get their own calibration, which is correct and effectively never happens —
 // Shopify CDN URLs embed the store id.
 // Bounds S3 and database growth from the public registration endpoint. Dedupe
-// by (shop, sourceUrl) already prevents re-calibrating the same file, so the
-// realistic abuse requires uploading many distinct GLBs to Shopify's CDN.
+// by (shop, sourceUrl) already prevents re-calibrating the same file, and only
+// the shop's own files are accepted (assertShopsOwnFile).
 export const MAX_MODELS_PER_SHOP = 50
 
-export async function registerModelByUrl(prisma, url, shop) {
+// A store's number never changes, so one Admin API call per store is enough.
+const storeNumbers = new Map()
+
+/**
+ * The registration endpoint cannot tell who is calling, so the file has to show
+ * it belongs to the shop: only the merchant can upload to their own Files.
+ * Fails closed when Shopify cannot be asked.
+ */
+async function assertShopsOwnFile(url, shop, getShopGid) {
+  const inUrl = storeNumberOf(url)
+  if (inUrl && !storeNumbers.has(shop)) {
+    try {
+      storeNumbers.set(shop, (await getShopGid(shop)).split('/').pop())
+    } catch (error) {
+      throw tagged('NOT_SHOP_FILE', `store number lookup failed for ${shop}: ${error?.message ?? error?.status}`)
+    }
+  }
+  if (!inUrl || inUrl !== storeNumbers.get(shop)) {
+    throw tagged('NOT_SHOP_FILE', `model url is not a file of ${shop}`)
+  }
+}
+
+/** @param {(shop: string) => Promise<string>} getShopGid asks Shopify for the shop's gid */
+export async function registerModelByUrl(prisma, url, shop, getShopGid) {
   // SECURITY-LOAD-BEARING, and it runs first for a reason.
   //
   // Beyond keeping rows attributable (so shop/redact can erase them), this
@@ -150,10 +173,9 @@ export async function registerModelByUrl(prisma, url, shop) {
   }
 
   // This endpoint is public and unauthenticated, so `shop` is caller-supplied.
-  // This check proves the named shop is an installed customer. It does NOT
-  // prove the caller IS that shop — shop A's storefront can still register a
-  // GLB under shop B's name. The allowlist and quota bound the residual abuse.
-  // Real authentication means App Proxy; see the spec's Out of scope.
+  // This check proves the named shop is an installed customer, not that the
+  // caller IS that shop. assertShopsOwnFile below covers that: anyone may ask,
+  // but only for a file in the shop's own Settings -> Files.
   const installed = await prisma.session.findFirst({ where: { shop }, select: { id: true } })
   if (!installed) {
     throw tagged('SHOP_NOT_INSTALLED', `shop has no installed session: ${shop}`)
@@ -183,6 +205,8 @@ export async function registerModelByUrl(prisma, url, shop) {
   if (owned >= MAX_MODELS_PER_SHOP) {
     throw tagged('QUOTA_EXCEEDED', `shop at model limit (${MAX_MODELS_PER_SHOP})`)
   }
+
+  await assertShopsOwnFile(url, shop, getShopGid)
 
   const glbBytes = await fetchRemoteGlb(url)
 

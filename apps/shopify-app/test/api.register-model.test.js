@@ -3,12 +3,20 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 const hoisted = vi.hoisted(() => ({ error: null, result: null }))
 
 vi.mock('../app/models.server.js', () => ({
-  registerModelByUrl: async () => {
+  registerModelByUrl: async (_db, _url, shop, getShopGid) => {
+    hoisted.shopGid = await getShopGid(shop)
     if (hoisted.error) throw hoisted.error
     return hoisted.result
   },
 }))
 vi.mock('../app/db.server.js', () => ({ default: {} }))
+vi.mock('../app/shopify.server.js', () => ({
+  unauthenticated: {
+    admin: async (shop) => ({
+      admin: { graphql: async () => Response.json({ data: { shop: { id: `gid://shopify/Shop/of-${shop}` } } }) },
+    }),
+  },
+}))
 
 const { loader } = await import('../app/routes/api.register-model.jsx')
 
@@ -37,12 +45,18 @@ describe('GET /api/register-model', () => {
     ['URL_NOT_ALLOWED', 400],
     ['SHOP_INVALID', 400],
     ['SHOP_NOT_INSTALLED', 403],
+    ['NOT_SHOP_FILE', 403],
     ['QUOTA_EXCEEDED', 429],
     ['FETCH_FAILED', 422],
     ['TOO_LARGE', 422],
   ])('maps %s to %i', async (code, status) => {
     hoisted.error = Object.assign(new Error('internal detail'), { code })
     expect((await call(GOOD)).status).toBe(status)
+  })
+
+  it('asks Shopify which store it is, by the shop in the request', async () => {
+    await call(GOOD)
+    expect(hoisted.shopGid).toBe('gid://shopify/Shop/of-s.myshopify.com')
   })
 
   it('fails closed to 500 for an uncoded error', async () => {
@@ -54,6 +68,7 @@ describe('GET /api/register-model', () => {
   it.each([
     ['URL_NOT_ALLOWED'],
     ['SHOP_NOT_INSTALLED'],
+    ['NOT_SHOP_FILE'],
     ['QUOTA_EXCEEDED'],
     ['FETCH_FAILED'],
     ['TOO_LARGE'],

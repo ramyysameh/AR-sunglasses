@@ -1,9 +1,12 @@
 import db from '../db.server'
 import { registerModelByUrl } from '../models.server'
+import { shopGidFor } from '../generationActions.server'
+import { unauthenticated } from '../shopify.server'
 
 // Public: the hosted engine (theme iframe) calls this with a merchant's
 // Shopify-Files GLB URL. We calibrate + cache it once (keyed by shop+URL) and
-// return the served model URL + fit metadata.
+// return the served model URL + fit metadata. Only a file from that shop's own
+// Settings -> Files is accepted, so nobody else can add models to a shop.
 //
 // No CORS headers: the engine is served from this app at /tryon/index.html and
 // issues relative requests, so these calls are same-origin. The theme block
@@ -18,10 +21,13 @@ const STATUS_BY_CODE = {
   URL_NOT_ALLOWED: [400, 'model url must be hosted on cdn.shopify.com'],
   SHOP_INVALID: [400, 'invalid request'],
   SHOP_NOT_INSTALLED: [403, 'shop not found'],
+  NOT_SHOP_FILE: [403, 'model must be uploaded to this store'],
   QUOTA_EXCEEDED: [429, 'model limit reached'],
   FETCH_FAILED: [422, 'could not retrieve model'],
   TOO_LARGE: [422, 'could not retrieve model'],
 }
+
+const getShopGid = async (shop) => shopGidFor((await unauthenticated.admin(shop)).admin)
 
 export const loader = async ({ request }) => {
   const url = new URL(request.url)
@@ -33,7 +39,7 @@ export const loader = async ({ request }) => {
   }
 
   try {
-    return Response.json(await registerModelByUrl(db, modelUrl, shop))
+    return Response.json(await registerModelByUrl(db, modelUrl, shop, getShopGid))
   } catch (error) {
     const [status, message] = STATUS_BY_CODE[error?.code] ?? [500, 'registration failed']
     console.error(
