@@ -85,6 +85,28 @@ export function selectArms(candidates, bounds) {
 }
 
 /**
+ * The parts riding on arms that were picked by NAME: logos, tip inlays, cores.
+ *
+ * Create-with-AI is told to emit every logo as its own `Logo_N` mesh, so the
+ * names that find the arms never cover what is printed on them. Left on the
+ * front, those parts stay put while the arm swings out from under them.
+ *
+ * Out at one side and wholly behind the hinge line -- nothing on the frame front
+ * is both. Tested against the named arms' own hinge line, so a rivet or corner
+ * inset on the front, which ends ahead of it, stays where it is.
+ */
+export function selectMountedParts(candidates, named, bounds) {
+  let hingeZ = -Infinity
+  for (const arm of named) if (arm.zFront > hingeZ) hingeZ = arm.zFront
+  return candidates.filter((c) =>
+    !named.includes(c) &&
+    c.minAbsX > bounds.halfWidth * ARM_LATERAL_MIN_RATIO &&
+    // One mesh holding both sides' logos cannot ride on either arm.
+    c.minX * c.maxX > 0 &&
+    c.zFront <= hingeZ)
+}
+
+/**
  * How far outside the occluder SHELL WALL the arm is placed, in world units
  * (~14.8 mm).
  *
@@ -211,6 +233,7 @@ export function buildHinges(glassesRoot) {
     local.copy(toRoot).multiply(object.matrixWorld)
 
     let zFront = -Infinity, zBack = Infinity, maxAbsX = 0, minAbsX = Infinity, sumX = 0
+    let minX = Infinity, maxX = -Infinity
     const points = []
     for (let i = 0; i < attribute.count; i += 1) {
       v.fromBufferAttribute(attribute, i).applyMatrix4(local)
@@ -219,6 +242,8 @@ export function buildHinges(glassesRoot) {
       const absX = Math.abs(v.x)
       if (absX > maxAbsX) maxAbsX = absX
       if (absX < minAbsX) minAbsX = absX
+      if (v.x < minX) minX = v.x
+      if (v.x > maxX) maxX = v.x
       sumX += v.x
       points.push(v.clone())
     }
@@ -227,7 +252,7 @@ export function buildHinges(glassesRoot) {
     if (maxAbsX > bounds.halfWidth) bounds.halfWidth = maxAbsX
 
     candidates.push({
-      mesh: object, points, zFront, zBack, minAbsX,
+      mesh: object, points, zFront, zBack, minAbsX, minX, maxX,
       meanX: sumX / attribute.count,
       named: isTempleMesh(object),
     })
@@ -240,7 +265,9 @@ export function buildHinges(glassesRoot) {
   // specks at the front and no arms at all.
   const named = candidates.filter((c) => c.named)
   const geometric = selectArms(candidates, bounds)
-  const arms = named.some((c) => geometric.includes(c)) ? named : geometric
+  const arms = named.some((c) => geometric.includes(c))
+    ? named.concat(selectMountedParts(candidates, named, bounds))
+    : geometric
   if (!arms.length) return []
 
   const hinges = []
@@ -272,14 +299,17 @@ export function buildHinges(glassesRoot) {
     let zBack = Infinity
     for (const c of mine) if (c.zBack < zBack) zBack = c.zBack
     const cutZ = hingeZ - (hingeZ - zBack) * TEMPLE_CUT_RATIO
+    // `cutZ` is in the ROOT's space; the pivots and the cut itself work in the
+    // group's, whose origin is the hinge. Mixing the two cut every arm a hinge
+    // depth (2-9 mm) behind its joint, where nothing downstream could find it.
+    const cutLocalZ = cutZ - hingeZ
 
     const frontMeshes = []
     const rearMeshes = []
     for (const c of mine) {
-      const pieces = splitArm(c.mesh, group, cutZ)
-      if (!pieces) { frontMeshes.push(c.mesh); continue }
-      frontMeshes.push(pieces.front)
-      rearMeshes.push(pieces.rear)
+      const { front, rear } = splitArm(c.mesh, group, cutLocalZ)
+      if (front) frontMeshes.push(front)
+      if (rear) rearMeshes.push(rear)
     }
 
     // splitArm added fresh meshes, whose world matrices are not computed until
@@ -291,11 +321,11 @@ export function buildHinges(glassesRoot) {
     // The pivot goes ON the arm, at the centre of the cut face. Putting it on
     // the group's own axis instead is off to one side of a tapering temple, and
     // rotating about an axis beside the arm translates it as well as turning it.
-    const joint = cutCentre(rearMeshes, group, cutZ - hingeZ)
+    const joint = cutCentre(rearMeshes, group, cutLocalZ)
     const curl = new THREE.Group()
     curl.name = `templeCurl${side < 0 ? 'Left' : 'Right'}`
     group.add(curl)
-    curl.position.set(joint.x, joint.y, cutZ - hingeZ)
+    curl.position.set(joint.x, joint.y, cutLocalZ)
     for (const mesh of rearMeshes) curl.attach(mesh)
 
     hinges.push({
@@ -310,7 +340,7 @@ export function buildHinges(glassesRoot) {
       // Where the arm actually SITS at the joint, and how far back that is. The
       // splay is solved from these rather than fixed, so it adapts to both the
       // frame and the head -- see solveSplay.
-      armLateral: armLateralAt(rearMeshes.concat(frontMeshes), glassesRoot, cutZ),
+      armLateral: armLateralAt(rearMeshes.concat(frontMeshes), glassesRoot, cutZ) ?? Math.abs(hx / n),
       jointDepth: Math.abs(cutZ),
       // The lean the rear segment ALREADY has, as the model was authored. This
       // is what lets one target angle suit every frame: a temple that already
@@ -344,6 +374,10 @@ const JOINT_SLICE_M = 0.004
  * normalizeModel forces every model to the same 0.145 m front, so GRIPZ and
  * WILLOW both measure 85 mm across and tell you nothing, while their arms sit at
  * 77.2 mm and 75.3 mm -- which is the number the geometry actually turns on.
+ *
+ * Null when nothing is there to measure (an arm shipped in parts with a gap at
+ * the joint). Never 0: that says the arm sits at the centre of the head, and
+ * solveSplay answers it by throwing both arms open to MAX_SPLAY_RAD.
  */
 function armLateralAt(meshes, glassesRoot, cutZ) {
   const v = new THREE.Vector3()
@@ -359,7 +393,7 @@ function armLateralAt(meshes, glassesRoot, cutZ) {
       sum += Math.abs(v.x); n += 1
     }
   }
-  return n ? sum / n : 0
+  return n ? sum / n : null
 }
 
 /**
@@ -409,22 +443,23 @@ function rearLean(rearMeshes, group, curl, side) {
 }
 
 /**
- * Cuts one arm mesh at `cutZ` (measured in the hinge group's space) and leaves
- * the two halves in the scene in its place.
+ * Cuts one arm mesh at `cutLocalZ` (in the hinge GROUP's space, so measured from
+ * the hinge) and leaves the two halves in the scene in its place.
  *
- * Returns null when the cut lands off the end of this mesh, which is normal: an
- * arm is often several parts, and a hinge screw sitting entirely in front of the
- * cut simply stays whole and rides with the front piece.
+ * When the cut lands off the end of this mesh it stays whole, which is normal:
+ * an arm is often several parts. A hinge screw ahead of the cut comes back as
+ * `front`, a tip inlay behind it as `rear`, and the other side is null.
+ *
+ * @returns {{front: THREE.Mesh|null, rear: THREE.Mesh|null}}
  */
-function splitArm(mesh, group, cutZ) {
+function splitArm(mesh, group, cutLocalZ) {
   const geometry = mesh.geometry
-  if (!geometry?.attributes?.position) return null
 
   // The cut is a plane of constant z in the GROUP's space; express it as a
   // signed distance over the mesh's own vertices so the split needs no transform.
   const toGroup = new THREE.Matrix4().copy(group.matrixWorld).invert().multiply(mesh.matrixWorld)
   const e = toGroup.elements
-  const distance = (x, y, z) => (e[2] * x + e[6] * y + e[10] * z + e[14]) - cutZ
+  const distance = (x, y, z) => (e[2] * x + e[6] * y + e[10] * z + e[14]) - cutLocalZ
 
   const position = geometry.attributes.position
   let front = false, rear = false
@@ -432,11 +467,12 @@ function splitArm(mesh, group, cutZ) {
     if (distance(position.getX(i), position.getY(i), position.getZ(i)) >= 0) front = true
     else rear = true
   }
-  if (!front || !rear) return null
+  if (!rear) return { front: mesh, rear: null }
+  if (!front) return { front: null, rear: mesh }
 
   const pieces = splitAtPlane(geometry, distance)
   const parent = mesh.parent
-  const made = {}
+  const made = { front: null, rear: null }
   for (const side of ['front', 'rear']) {
     const part = new THREE.Mesh(pieces[side], mesh.material)
     part.name = `${mesh.name}__${side}`
