@@ -476,6 +476,7 @@ function splitArm(mesh, group, cutLocalZ) {
   for (const side of ['front', 'rear']) {
     const part = new THREE.Mesh(pieces[side], mesh.material)
     part.name = `${mesh.name}__${side}`
+    part.userData.isLens = mesh.userData.isLens
     part.applyMatrix4(mesh.matrix)
     part.castShadow = mesh.castShadow
     part.receiveShadow = mesh.receiveShadow

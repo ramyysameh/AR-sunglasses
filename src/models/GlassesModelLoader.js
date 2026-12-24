@@ -9,6 +9,7 @@ import { applyLensReflection } from '../core/lensReflection.js'
 import { applyLensShading, deriveLensOpacity, resolveLensShadingConfig } from '../core/lensShading.js'
 import { createLensFilterMesh, deriveLensFilter, isLensFilterEnabled } from '../core/lensFilter.js'
 import { applyFrameReflection } from '../core/frameReflection.js'
+import { markLensParts } from './lensParts.js'
 import { fetchModelBytes } from './modelDownload.js'
 
 /**
@@ -164,11 +165,13 @@ export class GlassesModelLoader {
     // BEFORE any bounds are taken, so the recentring below and the natural size
     // reported to the solver are both in metres.
     applyModelScale(model, modelConfig.modelScale)
+    // Before the materials are changed below: it reads how see-through they are.
+    markLensParts(model)
 
     const search = typeof window !== 'undefined' ? window.location.search : ''
     const lensFilterEnabled = isLensFilterEnabled(search)
     // Filter twins are added after the traverse: adding children mid-traverse
-    // would visit them, and their name/material would be treated as a lens.
+    // would visit them, and restyle their material as if it were the model's.
     /** @type {{ mesh: THREE.Mesh, color: THREE.Color }[]} */
     const filterTargets = []
 
@@ -216,8 +219,7 @@ export class GlassesModelLoader {
         // An earlier tuning pass changed the default branch's opacity fallback
         // thinking it was live; it wasn't. Fixed here instead, where it counts.
         if (modelConfig.preserveMaterials) {
-          const name = `${material.name ?? ''} ${child.name ?? ''}`.toLowerCase()
-          if (name.includes('lens') || name.includes('glass')) {
+          if (child.userData.isLens) {
             // Before transmission/opacity are overwritten below -- it reads them.
             const derivedOpacity = deriveLensOpacity(
               material,
@@ -269,8 +271,7 @@ export class GlassesModelLoader {
         // this path (registerRuntimeGlassesConfig always sets it true), so this
         // is effectively unused right now. Kept in sync with the preserveMaterials
         // branch above so it doesn't silently drift if something starts using it.
-        const materialName = `${material.name ?? ''} ${child.name ?? ''}`.toLowerCase()
-        if (materialName.includes('lens') || materialName.includes('glass')) {
+        if (child.userData.isLens) {
           if ('transmission' in material) {
             material.transmission = 0
           }

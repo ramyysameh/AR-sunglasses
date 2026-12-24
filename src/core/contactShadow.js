@@ -30,6 +30,7 @@
  */
 import * as THREE from 'three'
 import { resolveParam } from './lensReflection.js'
+import { hasLensName } from '../models/lensParts.js'
 
 const DEFAULTS = {
   enabled: true,
@@ -138,14 +139,10 @@ export function keyLightDirection(elevationDeg, azimuthDeg) {
 /**
  * True for meshes that should NOT cast: the lenses. A tinted lens transmits most
  * light, and casting it would put a solid dark lens-shaped blot on each cheek.
- * Matched by name, the same way GlassesModelLoader decides what is a lens.
+ * GlassesModelLoader marks them (lensParts.js); a mesh it never saw goes by name.
  */
 export function isLensMesh(mesh) {
-  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-  return materials.some((m) => {
-    const name = `${m?.name ?? ''} ${mesh.name ?? ''}`.toLowerCase()
-    return name.includes('lens') || name.includes('glass')
-  })
+  return mesh.userData.isLens ?? hasLensName(mesh)
 }
 
 export class ContactShadow {
