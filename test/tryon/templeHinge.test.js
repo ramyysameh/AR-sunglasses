@@ -565,3 +565,139 @@ describe('resolveTempleClearance', () => {
     expect(resolveTempleClearance('?templeclear=0.2')).toBe(TEMPLE_SHELL_CLEARANCE)
   })
 })
+
+/**
+ * ochilar.bg "Super Olymp' 1" (2026-12-24): arms flared 34 degrees off the head.
+ *
+ * Its arm is a sparse plate hinged 9 mm BEHIND the frame front, with no vertex
+ * within 4 mm of the joint. The cut was made in the hinge's space against a z
+ * measured from the frame's origin, so it landed 9 mm too far back; the arm was
+ * then looked for at the intended joint, not found, and reported 0 mm from the
+ * centre of the head -- which opened it to MAX_SPLAY_RAD. The fixtures above
+ * all hinge at z = 0, where the two spaces agree.
+ */
+describe('an arm hinged behind the frame front', () => {
+  const HINGE_Z = -0.009
+  const TIP_Z = -0.147
+  const ARM_X = 0.073
+  const CUT_Z = HINGE_Z - (HINGE_Z - TIP_Z) * TEMPLE_CUT_RATIO
+
+  const mesh = (root, name, positions) => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(positions), 3))
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial())
+    m.name = name
+    root.add(m)
+    return m
+  }
+  /** A flat rectangle at constant x, from z0 back to z1. */
+  const plate = (x, z0, z1, y = 0.005) => [
+    x, -y, z0, x, y, z0, x, y, z1,
+    x, -y, z0, x, y, z1, x, -y, z1,
+  ]
+  function sparseFrame(extras = {}) {
+    const root = new THREE.Group()
+    mesh(root, 'Frame', [-0.078, 0, 0, 0.078, 0, 0, 0, 0.02, -0.009])
+    for (const [side, s] of [['L', -1], ['R', 1]]) {
+      mesh(root, `Temple_${side}`, plate(s * ARM_X, HINGE_Z, TIP_Z))
+      for (const [name, make] of Object.entries(extras)) mesh(root, `${name}_${side}`, make(s))
+    }
+    root.updateWorldMatrix(true, true)
+    return root
+  }
+  const zRange = (m) => {
+    const p = m.geometry.attributes.position
+    const v = new THREE.Vector3()
+    let min = Infinity, max = -Infinity
+    for (let i = 0; i < p.count; i += 1) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld)
+      min = Math.min(min, v.z); max = Math.max(max, v.z)
+    }
+    return { min, max }
+  }
+
+  it('is cut at the joint, not a hinge depth behind it', () => {
+    const root = sparseFrame()
+    const hinges = buildHinges(root)
+    root.updateMatrixWorld(true)
+    for (const h of hinges) {
+      expect(h.cutZ).toBeCloseTo(CUT_Z, 6)
+      expect(zRange(h.frontMeshes[0]).min).toBeCloseTo(CUT_Z, 6)
+      expect(zRange(h.rearMeshes[0]).max).toBeCloseTo(CUT_Z, 6)
+    }
+  })
+
+  it('reads where the arm really sits, however few vertices it has', () => {
+    for (const h of buildHinges(sparseFrame())) {
+      expect(h.armLateral).toBeCloseTo(ARM_X, 6)
+    }
+  })
+
+  it('opens a few degrees on an average head, nowhere near the ceiling', () => {
+    // The production case: scale 1.174, head half-width 85.9 mm.
+    const [h] = buildHinges(sparseFrame())
+    const deg = (solveSplay(0.0859, h.armLateral * 1.174, h.jointDepth * 1.174) * 180) / Math.PI
+    expect(deg).toBeGreaterThan(1)
+    expect(deg).toBeLessThan(8)
+  })
+
+  it('falls back to the hinge, never to the centre of the head, when nothing crosses the joint', () => {
+    // An arm shipped as two parts with a gap where the joint lands.
+    const root = new THREE.Group()
+    mesh(root, 'Frame', [-0.078, 0, 0, 0.078, 0, 0, 0, 0.02, -0.009])
+    for (const [side, s] of [['L', -1], ['R', 1]]) {
+      mesh(root, `Temple_${side}`, plate(s * ARM_X, HINGE_Z, CUT_Z + 0.01))
+      mesh(root, `Temple_Tip_${side}`, plate(s * ARM_X, CUT_Z - 0.01, TIP_Z))
+    }
+    root.updateWorldMatrix(true, true)
+    for (const h of buildHinges(root)) expect(h.armLateral).toBeCloseTo(ARM_X, 6)
+  })
+
+  it('turns the rear piece about the arm itself, so the seam stays closed', () => {
+    const root = new THREE.Group()
+    mesh(root, 'Frame', [-0.078, 0, 0, 0.078, 0, 0, 0, 0.02, -0.009])
+    // Tapers inward, so at the joint the arm is not on the hinge's own axis.
+    const taper = (s) => [
+      s * 0.073, -0.005, HINGE_Z, s * 0.073, 0.005, HINGE_Z, s * 0.055, 0.005, TIP_Z,
+      s * 0.073, -0.005, HINGE_Z, s * 0.055, 0.005, TIP_Z, s * 0.055, -0.005, TIP_Z,
+    ]
+    mesh(root, 'Temple_L', taper(-1))
+    mesh(root, 'Temple_R', taper(1))
+    root.updateWorldMatrix(true, true)
+    const hinges = buildHinges(root)
+    applyCurl(hinges, TEMPLE_CURL_RAD)
+    root.updateMatrixWorld(true)
+    for (const h of hinges) {
+      const seam = (m, pick) => {
+        const p = m.geometry.attributes.position
+        const pts = []
+        for (let i = 0; i < p.count; i += 1) pts.push(new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld))
+        const z = pick(...pts.map((q) => q.z))
+        return pts.filter((q) => Math.abs(q.z - z) < 1e-5)
+      }
+      const front = seam(h.frontMeshes[0], Math.min)
+      const rear = seam(h.rearMeshes[0], Math.max)
+      for (const r of rear) expect(Math.min(...front.map((f) => f.distanceTo(r)))).toBeLessThan(1e-4)
+    }
+  })
+
+  it('carries the logos and inlays mounted on the arm, each with the piece it sits on', () => {
+    // Create-with-AI is told to emit logos as separate Logo_N meshes. Left on the
+    // front, they hung in the air where the arm used to be.
+    const root = sparseFrame({
+      Logo: (s) => plate(s * 0.0735, -0.025, -0.055, 0.002),
+      Tip_Inlay: (s) => plate(s * 0.0735, -0.136, -0.144, 0.002),
+      // On the frame front, ahead of the hinge: must NOT swing with the arm.
+      Rivet: (s) => plate(s * 0.07, 0, -0.002, 0.001),
+    })
+    const hinges = buildHinges(root)
+    expect(hinges).toHaveLength(2)
+    for (const h of hinges) {
+      const side = h.side < 0 ? 'L' : 'R'
+      const names = (list) => list.map((m) => m.name.replace(/__(front|rear)$/, '')).sort()
+      expect(names(h.frontMeshes)).toEqual([`Logo_${side}`, `Temple_${side}`])
+      expect(names(h.rearMeshes)).toEqual([`Temple_${side}`, `Tip_Inlay_${side}`])
+      expect(h.rearMeshes.find((m) => /Inlay/.test(m.name)).parent).toBe(h.curl)
+    }
+  })
+})
