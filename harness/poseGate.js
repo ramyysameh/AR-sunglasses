@@ -26,6 +26,9 @@
  * on the shots and records the cut, plus how deep the lifted arm sits behind
  * the head shell, in the rows; ?hidearm=-1|1 draws without that side's arm;
  * ?nofloor=1 / ?floor=<world units> turn the temple floor off or move it.
+ *
+ * ?lensarm=1: which stretch of each temple arm shows through a lens, in the rows
+ * (readLensArm).
  */
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -61,6 +64,8 @@ const DIAG = q.get('diag') === '1'
 const HIDE_ARM = Number(q.get('hidearm')) || 0
 // ?templegap=1: how far each temple stands off the head, in the rows (templeGap).
 const TEMPLE_GAP = q.get('templegap') === '1'
+// ?lensarm=1: what of each arm is seen through a lens (readLensArm).
+const LENS_ARM = q.get('lensarm') === '1'
 // ?truthlms=168.6....: give these landmarks the nasion's treatment -- the bust
 // surface under each on the frontal anchor frame, carried through every truth
 // pose -- so any landmark's drift can be scored, not just 168's. Rows then carry
@@ -309,6 +314,7 @@ async function buildEngine(W, H, fovDeg) {
     const nasion = lms?.[168]
     diag = DIAG ? readDiag(lms) : null
     const templeGap = TEMPLE_GAP && shown ? readTempleGap(lms) : null
+    const lensArm = LENS_ARM && shown ? readLensArm() : null
     // Candidate "landmarks are guessing" signals, recorded for tuning the guard.
     // overrun is read on every frame here (the guard itself only reads pixels
     // once the face is turned), so the rows show it head-on too.
@@ -348,6 +354,7 @@ async function buildEngine(W, H, fovDeg) {
       pupilPx: lms?.length > 476 ? Math.hypot((lms[468].x - lms[473].x) * W, (lms[468].y - lms[473].y) * H) : null,
       diag,
       templeGap,
+      lensArm,
     }
   }
 
@@ -482,6 +489,107 @@ async function buildEngine(W, H, fovDeg) {
     }
     return out
   }
+  /**
+   * ?lensarm=1: the arm pixels a shopper sees THROUGH a lens, per side, as
+   * distance behind the hinge in the model's own mm: {px, minMm, maxMm, bins},
+   * bins being pixel counts per 10 mm. Read back from what the engine really
+   * draws with: the occluders, each arm piece's own render order, clip planes
+   * and material (a pixel counts by its opacity, and not at all below 10%), then
+   * the lenses as a mask over the result.
+   */
+  let lensArmRig = null
+  function readLensArm() {
+    const hinges = loop._hinges ?? []
+    if (!hinges.length) return null
+    const gl = loop.renderer
+    lensArmRig ??= {
+      target: new THREE.WebGLRenderTarget(W, H),
+      arm: new Uint8Array(W * H * 4),
+      lens: new Uint8Array(W * H * 4),
+      real: new Uint8Array(W * H * 4),
+      mask: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false }),
+      ghost: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
+    }
+    const { target, arm, lens, real, mask, ghost } = lensArmRig
+    const pieces = new Map()
+    for (const hinge of hinges) {
+      const at = hinge.group.getWorldPosition(new THREE.Vector3())
+      for (const mesh of hinge.meshes) {
+        for (const piece of [mesh, mesh.userData.templeBehind]) if (piece) pieces.set(piece, { hinge, at })
+      }
+    }
+    const lenses = new Set()
+    const undo = []
+    const set = (object, key, value) => { undo.push([object, key, object[key]]); object[key] = value }
+    loop.scene.traverse((o) => {
+      if (!o.isMesh) return
+      const piece = pieces.get(o)
+      if (piece) {
+        piece.paint = (o.userData.lensArmPaint ??= new THREE.ShaderMaterial({
+          clipping: true,
+          side: THREE.DoubleSide,
+          uniforms: { hinge: { value: new THREE.Vector3() }, scale: { value: 1 }, side: { value: 0 } },
+          vertexShader: `#include <clipping_planes_pars_vertex>
+            varying vec3 w; void main() { vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz;
+            vec4 mvPosition = viewMatrix * p; gl_Position = projectionMatrix * mvPosition;
+            #include <clipping_planes_vertex>
+            }`,
+          fragmentShader: `#include <clipping_planes_pars_fragment>
+            varying vec3 w; uniform vec3 hinge; uniform float scale; uniform float side;
+            void main() {
+            #include <clipping_planes_fragment>
+            gl_FragColor = vec4(distance(w, hinge) / scale / 0.255, side, 0.0, 1.0); }`,
+        }))
+        piece.paint.uniforms.hinge.value.copy(piece.at)
+        piece.paint.uniforms.scale.value = glassesRoot.scale.x
+        piece.paint.uniforms.side.value = piece.hinge.side > 0 ? 1 : 0
+        piece.paint.clippingPlanes = o.material.clippingPlanes
+        set(o, 'material', piece.paint)
+        return
+      }
+      const m = Array.isArray(o.material) ? o.material[0] : o.material
+      if (m?.colorWrite === false) return
+      if (/lens|glass/i.test(`${m?.name ?? ''} ${o.name}`) && !o.userData.isLensFilter) {
+        // Undrawn, but not hidden: its depth backstop is its child.
+        lenses.add(o)
+        set(o, 'material', ghost)
+        return
+      }
+      set(o, 'visible', false)
+    })
+    const clear = gl.getClearColor(new THREE.Color())
+    const alpha = gl.getClearAlpha()
+    gl.setClearColor(0x000000, 0)
+    gl.setRenderTarget(target)
+    gl.render(loop.scene, camera)
+    gl.readRenderTargetPixels(target, 0, 0, W, H, arm)
+    for (const piece of pieces.keys()) piece.material = undo.find(([o, key]) => o === piece && key === 'material')?.[2] ?? piece.material
+    gl.render(loop.scene, camera)
+    gl.readRenderTargetPixels(target, 0, 0, W, H, real)
+    for (const piece of pieces.keys()) set(piece, 'visible', false)
+    for (const o of lenses) set(o, 'material', mask)
+    gl.render(loop.scene, camera)
+    gl.readRenderTargetPixels(target, 0, 0, W, H, lens)
+    gl.setRenderTarget(null)
+    gl.setClearColor(clear, alpha)
+    for (const [object, key, value] of undo.reverse()) object[key] = value
+
+    const sides = {}
+    for (let i = 0; i < arm.length; i += 4) {
+      const seen = real[i + 3] / 255
+      if (!arm[i + 3] || !lens[i + 3] || seen < 0.1) continue
+      const side = arm[i + 1] > 127 ? 1 : -1
+      const mm = arm[i]
+      const out = (sides[side] ??= { px: 0, minMm: 255, maxMm: 0, bins: {} })
+      out.px += seen
+      out.minMm = Math.min(out.minMm, mm)
+      out.maxMm = Math.max(out.maxMm, mm)
+      const bin = Math.floor(mm / 10) * 10
+      out.bins[bin] = (out.bins[bin] ?? 0) + seen
+    }
+    return { near: loop._nearArmSide ?? 0, lenses: lenses.size, sides }
+  }
+
   /**
    * How far the lifted near arm sits BEHIND the head shell, along the view:
    * for each arm vertex in front of the cut, the first shell surface on the
@@ -658,6 +766,7 @@ async function run({ from = 0, to = Infinity, shotsAt = [], shotPrefix = 'gate',
       signals: reading.signals,
       diag: reading.diag ?? undefined,
       templeGap: reading.templeGap ?? undefined,
+      lensArm: reading.lensArm ?? undefined,
       guardOpacity: reading.guardOpacity,
       pd: reading.pd,
       drawnScale: reading.drawnScale,

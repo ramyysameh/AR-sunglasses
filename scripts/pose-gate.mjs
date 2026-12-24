@@ -22,6 +22,7 @@
 //   --fit <json>         wear a stored production model: {fitMetadata, modelUrl}
 //                        under public/ (e.g. /calibrated/ai-round-black.json)
 //   --shots f1,f2,...    frames to capture; a sheet is built per mode and stacked
+//   --to <n>             stop after n frames (a quick look; not for --check)
 //   --out <dir>          output folder (default test-shots/pose-gate-<reel>)
 //   --limits <file>      threshold file (default harness/pose-gate.limits.json)
 //   --check              exit 1 if the limits file's mode (default: the shipping
@@ -52,6 +53,7 @@ function parseArgs(argv) {
     else if (a === '--model') args.model = next()
     else if (a === '--fit') args.fit = next()
     else if (a === '--shots') args.shots = next().split(',').map(Number).filter(Number.isFinite)
+    else if (a === '--to') args.to = Number(next())
     else if (a === '--out') args.out = path.resolve(next())
     else if (a === '--limits') args.limits = path.resolve(next())
     else if (a === '--check') args.check = true
@@ -198,7 +200,7 @@ async function runMode(cdp, base, args, mode) {
   await waitFor(() => evaluate(cdp, sessionId, 'window.__gate?.ready === true'), { timeoutMs: 120000, label: 'gate page' })
   const prefix = `pose-gate-${args.reel}-${mode}`
   const result = await evaluate(cdp, sessionId,
-    `window.__gate.run(${JSON.stringify({ shotsAt: args.shots, shotPrefix: prefix })})`)
+    `window.__gate.run(${JSON.stringify({ shotsAt: args.shots, shotPrefix: prefix, ...(args.to ? { to: args.to } : {}) })})`)
   await cdp.send('Target.closeTarget', { targetId })
   return result
 }
