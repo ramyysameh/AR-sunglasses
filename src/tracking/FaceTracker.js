@@ -56,6 +56,24 @@ export class FaceTracker {
     return this
   }
 
+  /**
+   * Runs the tracker once on a blank picture. The first run is where MediaPipe
+   * compiles its GPU programs, which blocks for seconds (3.5 s in Chrome on
+   * Windows). Done while the try-on loads, that wait is over before the shopper
+   * opens it. Only a head start: if it fails, the first camera frame does it.
+   */
+  warmUp() {
+    try {
+      const blank = document.createElement('canvas')
+      blank.width = blank.height = 256
+      blank.getContext('2d').fillRect(0, 0, 256, 256)
+      // Timestamps must keep increasing, so stay behind any camera frame.
+      this.faceLandmarker?.detectForVideo(blank, performance.now() - 1)
+    } catch (error) {
+      console.warn('Face tracker warm-up skipped:', error)
+    }
+  }
+
   detect(videoElement, timestamp = performance.now()) {
     if (!this.faceLandmarker || !videoElement || videoElement.readyState < 2) {
       return null

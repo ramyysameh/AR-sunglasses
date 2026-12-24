@@ -10,6 +10,7 @@ vi.mock('../../src/tracking/FaceTracker.js', () => ({
   FaceTracker: class {
     constructor() {
       this.dispose = vi.fn()
+      this.warmUp = vi.fn()
       this.init = vi.fn(() => new Promise((resolve) => { this.release = () => resolve(this) }))
       stubs.trackers.push(this)
     }
@@ -119,6 +120,8 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     expect(stubs.fetchModelBytes).toHaveBeenCalled()
     stubs.trackers[0].release()
     await flush()
+    // Its slow first run is out of the way before the tap, too.
+    expect(stubs.trackers[0].warmUp).toHaveBeenCalledTimes(1)
     expect(provider._startCamera).not.toHaveBeenCalled()
 
     opened.resolve()

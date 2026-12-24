@@ -66,7 +66,10 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     })
     // Fails when either the config or the model cannot be had.
     const glassesReady = modelDownload.then(({ bytes }) => bytes)
-    const trackerReady = new FaceTracker().init()
+    const trackerReady = new FaceTracker().init().then((tracker) => {
+      tracker.warmUp()
+      return tracker
+    })
     // Both are awaited below; this only keeps a failure that lands mid-prompt
     // (or is never awaited, when the camera is refused) from reporting as unhandled.
     for (const pending of [trackerReady, glassesReady]) pending.catch(() => {})
