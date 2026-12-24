@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Everything network- or GPU-bound is stubbed; what is under test is only the
 // ORDER in which MediaPipeThreeProvider.init starts things.
-const stubs = vi.hoisted(() => ({ trackers: [], fetchModelBytes: null, loads: [], shown: Promise.resolve() }))
+const stubs = vi.hoisted(() => ({ loops: [], trackers: [], fetchModelBytes: null, loads: [], shown: Promise.resolve() }))
 
 vi.mock('../../src/support/whenShown.js', () => ({ whenShown: () => stubs.shown }))
 
@@ -19,7 +19,16 @@ vi.mock('../../src/tracking/FaceTracker.js', () => ({
 
 vi.mock('../../src/core/RenderLoop.js', () => ({
   RenderLoop: class {
-    async init() { return this }
+    constructor() {
+      this.warmUp = vi.fn()
+      this.dispose = vi.fn()
+      stubs.loops.push(this)
+    }
+    async init() {
+      stubs.onLoopInit?.()
+      return this
+    }
+    stop() {}
     setModelConfig() {}
     setGlassesRoot() {}
     setFaceOccluder() {}
@@ -68,10 +77,12 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 beforeEach(() => {
   stubs.trackers.length = 0
+  stubs.loops.length = 0
+  stubs.onLoopInit = null
   stubs.loads.length = 0
   stubs.shown = Promise.resolve()
   stubs.fetchModelBytes.mockClear()
-  vi.stubGlobal('window', { location: { search: '' }, addEventListener: vi.fn() })
+  vi.stubGlobal('window', { location: { search: '' }, addEventListener: vi.fn(), removeEventListener: vi.fn() })
 })
 
 afterEach(() => {
@@ -122,6 +133,9 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     await flush()
     // Its slow first run is out of the way before the tap, too.
     expect(stubs.trackers[0].warmUp).toHaveBeenCalledTimes(1)
+    // So are the glasses: loaded and drawn once, ready for the first face.
+    expect(stubs.loads).toHaveLength(1)
+    expect(stubs.loops[0].warmUp).toHaveBeenCalledTimes(1)
     expect(provider._startCamera).not.toHaveBeenCalled()
 
     opened.resolve()
@@ -129,6 +143,81 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     expect(provider._startCamera).toHaveBeenCalledTimes(1)
     camera.resolve()
     await ready
+  })
+
+  it('lets go of everything it prepared when the camera is refused after opening', async () => {
+    const camera = deferred()
+    const provider = providerWithCamera(camera)
+    const ready = provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
+    stubs.trackers[0].release()
+    await flush()
+    camera.reject(new Error('blocked'))
+    await expect(ready).rejects.toThrow('blocked')
+
+    await provider.destroy()
+    expect(stubs.trackers[0].dispose).toHaveBeenCalled()
+    expect(stubs.loops[0].dispose).toHaveBeenCalled()
+  })
+
+  it('keeps what it prepared when the camera is refused, and only asks for the camera again', async () => {
+    const provider = providerWithCamera(deferred())
+    provider._startCamera.mockRejectedValueOnce(new Error('blocked')).mockResolvedValueOnce()
+    const ready = provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
+    await expect(ready).rejects.toThrow('blocked')
+    expect(provider.canResume).toBe(true)
+
+    // Still loading when the camera was refused: it carries on meanwhile.
+    stubs.trackers[0].release()
+    await provider.resume()
+    expect(provider._startCamera).toHaveBeenCalledTimes(2)
+    expect(stubs.trackers).toHaveLength(1)
+    expect(stubs.trackers[0].dispose).not.toHaveBeenCalled()
+    expect(stubs.loops).toHaveLength(1)
+    expect(stubs.loads).toHaveLength(1)
+  })
+
+  it('has nothing to resume when the glasses are what failed, or after destroy', async () => {
+    const failed = providerWithCamera({ promise: Promise.resolve() })
+    stubs.fetchModelBytes.mockRejectedValueOnce(new Error('no glasses'))
+    await expect(failed.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' }))
+      .rejects.toThrow('no glasses')
+    expect(failed.canResume).toBe(false)
+
+    const camera = deferred()
+    const closed = providerWithCamera(camera)
+    const ready = closed.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
+    camera.reject(new Error('blocked'))
+    await expect(ready).rejects.toThrow('blocked')
+    await closed.destroy()
+    expect(closed.canResume).toBe(false)
+  })
+
+  it('stops preparing once destroyed, so a new start has the canvas to itself', async () => {
+    const camera = deferred()
+    const provider = providerWithCamera(camera)
+    const ready = provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
+    await flush()
+    camera.reject(new Error('blocked'))
+    await expect(ready).rejects.toThrow('blocked')
+    await provider.destroy()
+
+    stubs.trackers[0].release()
+    await flush()
+    expect(stubs.trackers[0].dispose).toHaveBeenCalled()
+    expect(stubs.loops).toHaveLength(0)
+  })
+
+  it('lets go of a renderer that was still starting when the try-on was closed', async () => {
+    const provider = providerWithCamera(deferred())
+    let closed
+    stubs.onLoopInit = () => { closed = provider.destroy() }
+    provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' }).catch(() => {})
+    stubs.trackers[0].release()
+    await flush()
+    await closed
+    expect(stubs.loops[0].dispose).toHaveBeenCalled()
+    expect(stubs.loads).toHaveLength(0)
+    expect(window.addEventListener).not.toHaveBeenCalled()
   })
 
   it('never asks for the camera when the glasses already failed to load', async () => {
@@ -158,7 +247,7 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     expect(stubs.loads[0].url).toBe(getGlassesModelUrl('sunglasses'))
   })
 
-  it('releases the tracker it started when the camera is refused', async () => {
+  it('releases a tracker that was still loading when it was destroyed', async () => {
     const camera = deferred()
     const provider = providerWithCamera(camera)
 
@@ -166,6 +255,7 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     const refused = new Error('Camera access was blocked')
     camera.reject(refused)
     await expect(ready).rejects.toBe(refused)
+    await provider.destroy()
 
     // The tracker was mid-load when the camera failed; once it finishes it
     // must not be left holding a WebGL context nobody will ever close.
@@ -187,7 +277,9 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     // The tracker (~7 MB) has still not arrived.
     expect(await Promise.race([outcome, flush().then(() => 'still waiting')])).toBe('no try-on here')
 
-    // When it does, nobody holds it any more, so it must release itself.
+    // main.js destroys it then; the tracker must still be released once it lands.
+    expect(provider.canResume).toBe(false)
+    await provider.destroy()
     stubs.trackers[0].release()
     await flush()
     expect(stubs.trackers[0].dispose).toHaveBeenCalledTimes(1)

@@ -1,3 +1,5 @@
+const seen = new WeakSet()
+
 /**
  * Resolves once the page can actually be seen.
  *
@@ -10,15 +12,20 @@
  *
  * Page width is no substitute: it keeps its last value after the dialog closes.
  *
+ * Once seen, it does not ask again: the observer answers with the next painted
+ * frame, which a still page may not get for seconds, and "Try again" is tapped
+ * by someone who is looking at it.
+ *
  * @param {Element} [target]
  * @returns {Promise<void>}
  */
 export function whenShown(target = document.documentElement) {
-  if (typeof IntersectionObserver === 'undefined') return Promise.resolve()
+  if (typeof IntersectionObserver === 'undefined' || seen.has(target)) return Promise.resolve()
   return new Promise((resolve) => {
     const observer = new IntersectionObserver((entries) => {
       if (!entries[entries.length - 1].isIntersecting) return
       observer.disconnect()
+      seen.add(target)
       resolve()
     })
     observer.observe(target)

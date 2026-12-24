@@ -32,6 +32,18 @@ describe('whenShown', () => {
     expect(observer.disconnect).toHaveBeenCalledTimes(1)
   })
 
+  it('does not wait again once seen, so Try again starts at once', async () => {
+    const observer = fakeObserver()
+    const target = {}
+    const first = whenShown(target)
+    observer.report(true)
+    await first
+
+    observer.observe.mockClear()
+    await expect(Promise.race([whenShown(target), flush().then(() => 'still waiting')])).resolves.toBeUndefined()
+    expect(observer.observe).not.toHaveBeenCalled()
+  })
+
   it('does not hold a browser that cannot tell', async () => {
     vi.stubGlobal('IntersectionObserver', undefined)
     await expect(whenShown({})).resolves.toBeUndefined()

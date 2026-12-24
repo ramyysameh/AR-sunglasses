@@ -33,6 +33,15 @@ export class TryOnEngine extends TryOnEventEmitter {
     return this
   }
 
+  /** Whether a failed init can be finished by resume() instead of starting over. */
+  get canResume() {
+    return this.provider?.canResume ?? false
+  }
+
+  async resume() {
+    await this.provider.resume()
+  }
+
   async start() {
     await this.provider?.start?.()
   }
