@@ -85,7 +85,7 @@ describe('buildCartAdd', () => {
     expect(body.items[0].quantity).toBe(1)
     expect(body.items[0].properties).toEqual({
       Design: 'LU-7K3Q9',
-      'Design files': `${APP}/d/ab12cd34`,
+      '_Design files': `${APP}/d/ab12cd34`,
       _design_id: 'd1',
     })
   })

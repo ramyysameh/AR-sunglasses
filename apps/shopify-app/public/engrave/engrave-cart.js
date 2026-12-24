@@ -33,7 +33,11 @@
     return match ? Number(match[1]) : null
   }
 
-  /** The /cart/add.js body for one engraved piece. */
+  /**
+   * The /cart/add.js body for one engraved piece. Properties starting with "_"
+   * are hidden from the shopper (cart, checkout) but still on the order in the
+   * admin: the files link is for the workshop.
+   */
   function buildCartAdd(args) {
     return {
       items: [
@@ -42,7 +46,7 @@
           quantity: 1,
           properties: {
             Design: args.code,
-            'Design files': args.appOrigin + '/d/' + args.token,
+            '_Design files': args.appOrigin + '/d/' + args.token,
             _design_id: args.designId,
           },
         },

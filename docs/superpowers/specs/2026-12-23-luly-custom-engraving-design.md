@@ -167,8 +167,9 @@ Product page (custom medallion)
 One `images.edit` call per photo face: input the shopper's photo, output
 black-and-white engraving-style line art on a pure white background, cropped to
 the subject, high contrast, no grey fills — matching the portrait style in the
-supplied sheets (outlined face, hatched hair and clothing, simplified
-background or none). Separate prompt variants for **portrait**, **logo/emblem**
+supplied sheets (bold solid black hair and dark clothing, white skin, no
+hatching, no background). On round pieces the bust fills the disc: the head
+stays whole and clear of the rim text, the edge cuts the shoulders. Separate prompt variants for **portrait**, **logo/emblem**
 (keep geometry, don't redraw) and **scene/group**; the shopper picks "person"
 or "logo" in the form. Then thresholded server-side to pure 1-bit before
 tracing.
@@ -240,7 +241,8 @@ angle, the ellipse handles simple tilt, not curvature.
 - The designer page `postMessage`s `{variantId, designId}` to the theme
   snippet, which calls `/cart/add.js` with line item properties:
   - `Design` → a short code, e.g. `LU-7K3Q9` (visible to staff and shopper)
-  - `Design files` → `https://<app>/d/<token>` (staff download page)
+  - `_Design files` → `https://<app>/d/<token>` (staff download page; hidden
+    from the shopper, shown on the order in the admin)
   - `_design_id` → internal id (hidden from the shopper)
 - The back-engraving charge is a **product option** the shop sets up in
   Shopify (e.g. option "Back" with values "Blank" / "Engraved", the second
