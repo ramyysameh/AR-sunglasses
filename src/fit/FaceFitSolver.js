@@ -67,6 +67,12 @@ const NASION_LEARN_MAX_PITCH = THREE.MathUtils.degToRad(15)
 // measured, not guessed -- see the `trust` comment in solve().
 const IRIS_RELIABLE_YAW_DEG = 32
 const IRIS_USELESS_YAW_DEG = 42
+// How far the size is corrected for a turned head. Past ~20 degrees the far iris
+// starts to misread, which already pushes the measured width back up: a full
+// cosine then draws the frame up to 17% too big. Five AI-made head-turn clips, mean
+// size error uncorrected / full cosine / capped here: 12-18 degrees -3.4 / +0.2 /
+// +0.2%, 24-30 degrees -6.6 / +4.6 / -0.6%, 30-35 degrees -7.7 / +8.9 / -1.7%.
+const MAX_YAW_WIDTH_CORRECTION = THREE.MathUtils.degToRad(20)
 // Off-axis IPD depth noise measured about 12 mm SD. Changes beyond 25 mm are
 // much more likely to be real forward/back motion than landmark shimmer.
 const DEPTH_MOTION_THRESHOLD_M = 0.025
@@ -551,12 +557,15 @@ export class FaceFitSolver {
     const irisSpan = span(metricPoints.leftIris, metricPoints.rightIris)
 
     // Target: glasses width = 1.0x temple span (temples sit at hinge points).
-    // No yaw foreshortening correction here — the size is frozen during turns
-    // downstream (RenderLoop._smoothSolvedScale), and the depth is held steady at
-    // the source, so the projected width stays consistent.
-    const targetWidth = templeSpan > 0
+    // Both spans are projected, so they narrow by cos(yaw). The size is frozen
+    // during turns downstream (RenderLoop._smoothSolvedScale), but a shopper who
+    // STARTS turned gets this frame's size until they face the camera, and it drew
+    // the glasses 2-14% too small.
+    const turn = Math.cos(Math.min(Math.abs(headEuler.y), MAX_YAW_WIDTH_CORRECTION))
+    const targetWidth = (templeSpan > 0
       ? templeSpan
       : irisSpan * 1.6  // fallback: extrapolate temple span from iris span
+    ) / turn
 
     const naturalFrameWidth = Number.isFinite(skuFitMetadata?.frameWidthMeters) && skuFitMetadata.frameWidthMeters > 0
       ? skuFitMetadata.frameWidthMeters
