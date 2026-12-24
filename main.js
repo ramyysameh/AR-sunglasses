@@ -219,13 +219,23 @@ async function main() {
   }
 
   try {
-    await startEngine()
+    if (tryOnEngine) {
+      // Only the camera was missing last time; everything else is still ready.
+      await tryOnEngine.resume()
+      await tryOnEngine.start()
+      setLoading('')
+    } else {
+      await startEngine()
+    }
   } catch (error) {
     console.error('Failed to start AR try-on app:', error)
     const recoverable = Boolean(error?.recoverable)
-    // Tear down any partial session before a retry so the camera is released.
-    await tryOnEngine?.destroy?.().catch(() => {})
-    tryOnEngine = null
+    // Tear down a partial session before a retry, unless only the camera failed
+    // (the provider has released that already).
+    if (!recoverable || !tryOnEngine?.canResume) {
+      await tryOnEngine?.destroy?.().catch(() => {})
+      tryOnEngine = null
+    }
 
     setLoading(error?.message ?? 'Couldn’t start the try-on.', {
       isError: true,

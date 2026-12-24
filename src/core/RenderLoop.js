@@ -1297,6 +1297,34 @@ export class RenderLoop {
   }
 
   /**
+   * Draws the glasses once before there is a face to put them on. The first
+   * draw compiles their materials (1.6 s in Chrome on Windows); done while the
+   * try-on loads, the shopper does not wait for it after opening. The empty
+   * draw that follows is in the same task, so the glasses are never seen.
+   */
+  warmUp() {
+    const root = this.glassesRoot
+    if (!this.renderer || !root) return
+    const occluder = this.faceOccluder?.occluderMesh
+    const parts = [root, occluder].filter(Boolean).map((o) => ({ o, visible: o.visible }))
+    const position = root.position.clone()
+    try {
+      // In front of the camera: what is out of view is not drawn at all.
+      root.position.set(0, 0, -0.5)
+      for (const { o } of parts) o.visible = true
+      this._render()
+      root.position.copy(position)
+      for (const { o } of parts) o.visible = false
+      this._render()
+    } catch (error) {
+      console.warn('Glasses warm-up skipped:', error)
+    } finally {
+      root.position.copy(position)
+      for (const { o, visible } of parts) o.visible = visible
+    }
+  }
+
+  /**
    * The one place a frame is drawn. The shadow is re-aimed here rather than in
    * _applyTransform so every hide path (track loss, scan not ready, occlusion
    * toggled off) is covered by the same visibility rule: the shadow shows only
@@ -1392,6 +1420,11 @@ export class RenderLoop {
     this.lensEnvironment?.dispose?.()
     this.lensEnvironment = null
     this.lensEnvMap = null
+    // A retry starts a new renderer on this same canvas, and so on this same
+    // GL context: put its state back to the defaults a new renderer expects.
+    this.renderer?.resetState()
+    this.renderer?.dispose()
+    this.renderer = null
   }
 
   _syncSize() {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { RenderLoop } from '../../src/core/RenderLoop.js'
 
@@ -24,6 +24,40 @@ describe('RenderLoop model lifecycle', () => {
     expect(loop._headWidthMean).toBe(0.081)
     expect(loop._headWidthCount).toBe(90)
     expect(loop.filtersNeedReset).toBe(true)
+  })
+
+  it('warms up with the glasses in view, then leaves an empty picture and everything where it was', () => {
+    const loop = Object.create(RenderLoop.prototype)
+    loop.renderer = {}
+    loop.glassesRoot = new THREE.Object3D()
+    loop.glassesRoot.position.set(1, 2, 3)
+    loop.faceOccluder = { occluderMesh: new THREE.Object3D() }
+    const drawn = []
+    loop._render = () => drawn.push([loop.glassesRoot.visible, loop.glassesRoot.position.z < 0, loop.faceOccluder.occluderMesh.visible])
+    loop.warmUp()
+    expect(drawn).toEqual([[true, true, true], [false, false, false]])
+    expect(loop.glassesRoot.position.toArray()).toEqual([1, 2, 3])
+    expect(loop.glassesRoot.visible).toBe(true)
+  })
+
+  it('is only a head start: a failed warm-up still restores the glasses', () => {
+    const loop = Object.create(RenderLoop.prototype)
+    loop.renderer = {}
+    loop.glassesRoot = new THREE.Object3D()
+    loop._render = () => { throw new Error('GPU busy') }
+    expect(() => loop.warmUp()).not.toThrow()
+    expect(loop.glassesRoot.position.toArray()).toEqual([0, 0, 0])
+  })
+
+  it('hands the canvas back clean for a retry', () => {
+    const loop = Object.create(RenderLoop.prototype)
+    const renderer = { resetState: vi.fn(), dispose: vi.fn() }
+    loop.renderer = renderer
+    loop.rafId = null
+    loop.dispose()
+    expect(renderer.resetState).toHaveBeenCalled()
+    expect(renderer.dispose).toHaveBeenCalled()
+    expect(loop.renderer).toBeNull()
   })
 
   it('clears head measurements after tracking is reset', () => {

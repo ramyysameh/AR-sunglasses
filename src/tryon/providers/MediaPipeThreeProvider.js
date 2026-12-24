@@ -12,6 +12,7 @@ import { LocalFaceScanner } from '../../fit/LocalFaceScanner.js'
 import { getGlassesConfig, getGlassesModelUrl } from '../../config/arConfig.js'
 import { TryOnEventEmitter } from '../TryOnEventEmitter.js'
 import { CameraError, describeCameraError } from '../../support/capabilities.js'
+import { whenShown } from '../../support/whenShown.js'
 
 function stopStream(stream) {
   stream?.getTracks?.().forEach((track) => track.stop())
@@ -34,6 +35,10 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     this.currentSkuKey = null
     this.resizeHandler = null
     this.debugEnabled = false
+    this._prepared = null
+    this._trackerReady = null
+    this._prepareFailed = false
+    this._abandoned = false
   }
 
   async init(container, config = {}) {
@@ -65,43 +70,100 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     })
     // Fails when either the config or the model cannot be had.
     const glassesReady = modelDownload.then(({ bytes }) => bytes)
-    const trackerReady = new FaceTracker().init()
+    const trackerReady = new FaceTracker().init().then((tracker) => {
+      tracker.warmUp()
+      return tracker
+    })
     // Both are awaited below; this only keeps a failure that lands mid-prompt
     // (or is never awaited, when the camera is refused) from reporting as unhandled.
     for (const pending of [trackerReady, glassesReady]) pending.catch(() => {})
+    this._trackerReady = trackerReady
 
+    // Everything that does not need the camera is done without waiting for it,
+    // while the try-on is still closed on the product page.
+    this._prepared = this._prepare({ skuKeyReady, modelDownload, glassesReady, trackerReady })
+    this._prepared.catch(() => { this._prepareFailed = true })
+    return this.resume()
+  }
+
+  /** Whether only the camera is missing, so that resume() is all a retry needs. */
+  get canResume() {
+    return Boolean(this._prepared) && !this._prepareFailed && !this._abandoned
+  }
+
+  /**
+   * Starts the camera and finishes init. Called again for "Try again" after a
+   * refused camera: what was prepared is kept, so nothing is loaded twice and
+   * the canvas never gets a second renderer.
+   */
+  async resume() {
     this._setLoading('Starting camera...')
+    // The camera waits until the shopper opens the try-on. If the preparation
+    // has already failed by then, it ends here, without a pointless prompt.
+    const shown = whenShown()
     try {
+      await Promise.race([shown, this._prepared.then(() => shown)])
       await this._startCamera()
-      this._setLoading('Loading face tracker...')
-      // If the glasses cannot be had, say so now rather than after the tracker
-      // download. Glasses still on their way do not hold the tracker up.
-      this.faceTracker = await Promise.race([trackerReady, glassesReady.then(() => trackerReady)])
+      this._setLoading('Bringing your look to life…')
+      await this._prepared
     } catch (error) {
-      // destroy() cannot reach a tracker it was never handed, so release this
-      // one here -- it holds a WebGL context -- once it finishes loading.
-      trackerReady.then((tracker) => tracker.dispose(), () => {})
+      stopStream(this.stream)
+      this.stream = null
       throw error
     }
+    // The camera's real size is known now.
+    this._checkVideoResize()
+
+    // Debug tuning HUD (position/scale/rotation/tracking) — hidden in the
+    // customer view; enable it during development with ?debug=1.
+    if (this.debugEnabled) {
+      const hud = await new DebugHUD().init(this.container, {
+        initialParams: this.renderLoop.getFilterSettings(),
+        onParamsChange: (params) => this.renderLoop.setFilterParams(params),
+      })
+      hud.setVisible(true)
+      this.renderLoop.setHud(hud)
+      this.renderLoop.setFilterParams(hud.params)
+    }
+    this.emit('ready', { provider: this.name, sku: this.currentSkuKey })
+
+    return this
+  }
+
+  /**
+   * Builds everything the first frame needs, up to having drawn the glasses once.
+   * Stops at the next step once destroyed: a new start uses the same canvas.
+   */
+  async _prepare({ skuKeyReady, modelDownload, glassesReady, trackerReady }) {
+    const stopIfAbandoned = () => {
+      if (this._abandoned) throw new Error('Try-on start was abandoned')
+    }
+    // If the glasses cannot be had, say so now rather than after the tracker
+    // download. Glasses still on their way do not hold the tracker up.
+    this.faceTracker = await Promise.race([trackerReady, glassesReady.then(() => trackerReady)])
+    stopIfAbandoned()
 
     this.landmarkProcessor = new LandmarkProcessor()
 
-    this._setLoading('Bringing your look to life…')
     // In mock mode the "face" is a static image — lock on after fewer front samples.
     const mockParam = new URLSearchParams(window.location.search).get('mock')
     const mockMode = Boolean(mockParam)
     const localFaceScanner = mockMode
       ? new LocalFaceScanner({ stageTargets: { front: 5, yawLeft: 0, yawRight: 0, neutralReturn: 0 } })
       : undefined
-    this.renderLoop = await new RenderLoop({
+    // Kept before it starts, so destroy() can always reach it.
+    this.renderLoop = new RenderLoop({
       canvas: this.canvas,
       video: this.video,
       positionFilter: new VectorFilter(),
       rotationFilter: new QuaternionFilter(),
       onScanStateChange: (scanState) => this._updateScanMessage(scanState),
       ...(localFaceScanner ? { localFaceScanner } : {}),
-    }).init()
+    })
+    await this.renderLoop.init()
+    stopIfAbandoned()
 
+    // Sized for a stand-in picture until the camera's own size is known.
     this.renderLoop.camera = this._initCamera()
     this.resizeHandler = () => this._checkVideoResize()
     this.video.addEventListener('loadedmetadata', this.resizeHandler)
@@ -113,24 +175,11 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
       frameReflection: this.renderLoop.frameReflection,
     }).init()
     await this.loadSku(await skuKeyReady, await modelDownload)
+    stopIfAbandoned()
 
     const faceOccluder = await new FaceOccluder().init(this.renderLoop.scene)
     this.renderLoop.setFaceOccluder(faceOccluder)
-
-    // Debug tuning HUD (position/scale/rotation/tracking) — hidden in the
-    // customer view; enable it during development with ?debug=1.
-    if (this.debugEnabled) {
-      const hud = await new DebugHUD().init(container, {
-        initialParams: this.renderLoop.getFilterSettings(),
-        onParamsChange: (params) => this.renderLoop.setFilterParams(params),
-      })
-      hud.setVisible(true)
-      this.renderLoop.setHud(hud)
-      this.renderLoop.setFilterParams(hud.params)
-    }
-    this.emit('ready', { provider: this.name, sku: this.currentSkuKey })
-
-    return this
+    this.renderLoop.warmUp()
   }
 
   async start() {
@@ -190,10 +239,13 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
   }
 
   async destroy() {
+    this._abandoned = true
     await this.stop()
     this.video?.removeEventListener?.('loadedmetadata', this.resizeHandler)
     window.removeEventListener('resize', this.resizeHandler)
-    this.faceTracker?.dispose?.()
+    // The tracker holds a WebGL context; one still loading is let go when it is done.
+    if (this.faceTracker) this.faceTracker.dispose?.()
+    else this._trackerReady?.then((tracker) => tracker.dispose(), () => {})
     this.renderLoop?.dispose?.()
     stopStream(this.stream)
     this.stream = null
