@@ -17,6 +17,7 @@ import { resolveLensReflectionConfig, resolveEnvironmentName} from './lensReflec
 import { resolveFrameReflectionConfig } from './frameReflection.js'
 import { ContactShadow, resolveContactShadowConfig } from './contactShadow.js'
 import { LensFilterLayer } from './lensFilter.js'
+import { LensSeeThrough, resolveSeeThrough } from './lensSeeThrough.js'
 import { LightEstimateSmoother, estimateCameraLight, resolveLightEstimateEnabled } from './cameraLightEstimate.js'
 import { OcclusionProbe, compositeFrame, evaluate } from '../debug/occlusionProbe.js'
 import { PoseInterpolator } from '../tracking/PoseInterpolator.js'
@@ -251,6 +252,7 @@ export class RenderLoop {
       this.scene.add(this.glassesRoot)
     }
     this.contactShadow?.setCasters(this.glassesRoot)
+    this.lensSeeThrough?.setGlassesRoot(this.glassesRoot)
 
     // The env intensities the loader tuned (lens 0.15, frame 0.25, ...) are the
     // neutral-room values; the light estimate scales FROM them, so they must be
@@ -1311,6 +1313,12 @@ export class RenderLoop {
         (this._appliedGuardOpacity ?? 1) >= 0.5 &&
         Boolean(this.faceOccluder?.occluderMesh?.visible),
     )
+    // The arms fade out behind a lens instead of showing their rear through it.
+    if (!this.lensSeeThrough) {
+      this.lensSeeThrough = new LensSeeThrough(resolveSeeThrough(window.location.search))
+      this.lensSeeThrough.setGlassesRoot(this.glassesRoot)
+    }
+    this.lensSeeThrough.update(this.renderer, this.scene, this.camera)
     // Clear tinted lenses multiply the video beneath this canvas (lensFilter.js).
     // A no-op that keeps its canvas hidden unless the model has such a lens.
     this.lensFilter ??= new LensFilterLayer(this.canvas)
@@ -1379,6 +1387,8 @@ export class RenderLoop {
     this.contactShadow = null
     this.lensFilter?.dispose()
     this.lensFilter = null
+    this.lensSeeThrough?.dispose()
+    this.lensSeeThrough = null
     this.lensEnvironment?.dispose?.()
     this.lensEnvironment = null
     this.lensEnvMap = null
