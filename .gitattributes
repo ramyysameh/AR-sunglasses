@@ -1,0 +1,2 @@
+# Must stay byte for byte what the tracker library shipped (trackerFiles.test.js).
+**/tracker/** -text

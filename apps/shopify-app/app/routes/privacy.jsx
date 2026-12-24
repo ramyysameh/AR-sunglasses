@@ -48,6 +48,12 @@ export default function Privacy() {
           address.
         </li>
         <li>
+          Daily counts of how many times try-on failed in each store, grouped by
+          the kind of problem (for example the camera was blocked or a download
+          failed). These counts contain no information about any individual
+          shopper or their device.
+        </li>
+        <li>
           The public listing details of try-on products (name, image, price,
           availability, store name and links) for stores that are listed in AI
           shopping search, so AI shopping agents can find frames to try on.
@@ -121,7 +127,7 @@ export default function Privacy() {
         upload or pick from a product are sent to OpenAI, which builds the 3D
         model; those photos are
         deleted from our storage after 30 days. The live try-on camera feed
-        is never sent to any provider. Apart from the anonymous daily visit
+        is never sent to any provider. Apart from the anonymous daily
         counts, and the photo try-on data described above for stores that
         use it, we hold no data about shoppers.
       </p>
@@ -132,7 +138,7 @@ export default function Privacy() {
         deletion of, or a portable copy of your personal data. Contact us at{" "}
         <a href={`mailto:${CONTACT}`}>{CONTACT}</a> and we will respond within 30
         days. Shoppers who submit a request through Shopify should note that,
-        apart from the anonymous daily visit counts, we hold nothing about
+        apart from the anonymous daily counts, we hold nothing about
         shoppers except, for stores that use photo try-on, the short-lived
         hashed address records described above, which we use only to enforce
         daily limits. You can ask us to delete them.

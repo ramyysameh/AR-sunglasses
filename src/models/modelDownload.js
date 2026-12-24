@@ -1,4 +1,5 @@
 import { requestGlasses } from '../support/glassesRequest.js'
+import { readBytes } from '../support/requestWithRetry.js'
 
 /**
  * Downloads a glasses model. Separate from GlassesModelLoader.load() so it can
@@ -17,25 +18,4 @@ export function fetchModelBytes(url) {
     lastStartMs: 30_000,
     read: readBytes,
   })
-}
-
-/** @param {Response} response @param {() => void} heard */
-async function readBytes(response, heard) {
-  const reader = response.body.getReader()
-  const chunks = []
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    heard()
-    chunks.push(value)
-    size += value.length
-  }
-  const bytes = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.length
-  }
-  return bytes.buffer
 }

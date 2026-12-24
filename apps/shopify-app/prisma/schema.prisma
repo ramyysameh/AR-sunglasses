@@ -270,6 +270,20 @@ model TryonPageVisit {
   @@index([shop, day])
 }
 
+// Anonymous daily counts of try-ons that went wrong, per store and reason. No
+// IP, user agent, cookie, product or time of day is stored, only the UTC date
+// and a counter. Deleted by shop/redact.
+model TryonFailure {
+  id     String   @id @default(uuid())
+  shop   String
+  day    DateTime @db.Date
+  reason String
+  count  Int      @default(0)
+
+  @@unique([shop, day, reason])
+  @@index([day])
+}
+
 // A copy of each try-on product's PUBLIC storefront listing data (title, price,
 // image, link), kept so agent search never calls a shop's Admin API. The plan
 // is deliberately not stored: search checks it at query time. Deleted by
