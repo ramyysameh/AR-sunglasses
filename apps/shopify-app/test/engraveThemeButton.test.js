@@ -14,8 +14,8 @@ const APP = 'https://ar-sunglasses-tryon.vercel.app'
 const SHOP = 'luly.myshopify.com'
 
 describe('tryon_core.liquid: engraving gate and iframe', () => {
-  it('has its own allowlist, left empty until deploy (kept in step with ENGRAVE_SHOPS)', () => {
-    expect(liquid).toContain("{% assign engrave_shops = '' | split: ',' %}")
+  it('has its own allowlist, only our dev store for now (kept in step with ENGRAVE_SHOPS)', () => {
+    expect(liquid).toContain("{% assign engrave_shops = 'ar-tryon-dev-xbqbnjhd.myshopify.com' | split: ',' %}")
     expect(liquid).toMatch(/engrave_shops contains shop\.permanent_domain/)
     expect(liquid).toMatch(/ENGRAVE_SHOPS/)
   })

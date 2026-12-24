@@ -111,14 +111,14 @@
   button opening the designer page (public/engrave/) on engravable products.
   Same two-place allowlist as photo try-on: this list only hides the button,
   the app checks its own ENGRAVE_SHOPS env on every request -- keep the two in
-  step. Left EMPTY on purpose: the client's myshopify domain is added here at
-  deploy (Task 11), e.g. 'luly-xxxx.myshopify.com' | split: ','.
+  step. Only our dev store for now; the client's myshopify domain is added at
+  their go-live, comma-separated with no spaces.
 
   Off by default per product: shown only when the app has switched the
   product on (app-owned metafield $app:tryon.engrave_on, written when the
   merchant finishes the product's engraving setup). Not tied to a 3D model.
 {% endcomment %}
-{% assign engrave_shops = '' | split: ',' %}
+{% assign engrave_shops = 'ar-tryon-dev-xbqbnjhd.myshopify.com' | split: ',' %}
 {% assign engrave_on = false %}
 {% if engrave_shops contains shop.permanent_domain %}
   {% if product.metafields["$app:tryon"].engrave_on.value == true %}
