@@ -4,7 +4,8 @@ import { LandmarkProcessor } from '../../tracking/LandmarkProcessor.js'
 import { VectorFilter } from '../../filters/VectorFilter.js'
 import { QuaternionFilter } from '../../filters/QuaternionFilter.js'
 import { FaceOccluder } from '../../occlusion/FaceOccluder.js'
-import { GlassesModelLoader, fetchModelBytes } from '../../models/GlassesModelLoader.js'
+import { GlassesModelLoader } from '../../models/GlassesModelLoader.js'
+import { fetchModelBytes } from '../../models/modelDownload.js'
 import { DebugHUD } from '../../debug/DebugHUD.js'
 import { RenderLoop } from '../../core/RenderLoop.js'
 import { LocalFaceScanner } from '../../fit/LocalFaceScanner.js'
@@ -60,20 +61,22 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     const skuKeyReady = Promise.resolve(config.defaultSkuKey)
     const modelDownload = skuKeyReady.then((skuKey) => {
       const url = getGlassesModelUrl(skuKey)
-      return { url, bytes: fetchModelBytes(url).catch(() => null) }
+      return { url, bytes: fetchModelBytes(url) }
     })
+    // Fails when either the config or the model cannot be had.
+    const glassesReady = modelDownload.then(({ bytes }) => bytes)
     const trackerReady = new FaceTracker().init()
     // Both are awaited below; this only keeps a failure that lands mid-prompt
     // (or is never awaited, when the camera is refused) from reporting as unhandled.
-    for (const pending of [trackerReady, modelDownload]) pending.catch(() => {})
+    for (const pending of [trackerReady, glassesReady]) pending.catch(() => {})
 
     this._setLoading('Starting camera...')
     try {
       await this._startCamera()
       this._setLoading('Loading face tracker...')
       // If the glasses cannot be had, say so now rather than after the tracker
-      // download. A config still pending does not hold the tracker up.
-      this.faceTracker = await Promise.race([trackerReady, skuKeyReady.then(() => trackerReady)])
+      // download. Glasses still on their way do not hold the tracker up.
+      this.faceTracker = await Promise.race([trackerReady, glassesReady.then(() => trackerReady)])
     } catch (error) {
       // destroy() cannot reach a tracker it was never handed, so release this
       // one here -- it holds a WebGL context -- once it finishes loading.
@@ -147,7 +150,7 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
 
   /**
    * @param {string} skuKey
-   * @param {{ url: string, bytes: Promise<ArrayBuffer | null> } | null} [download]
+   * @param {{ url: string, bytes: Promise<ArrayBuffer> } | null} [download]
    *   A download init started early; only used if it is for this SKU's model.
    */
   async loadSku(skuKey, download = null) {

@@ -9,16 +9,7 @@ import { applyLensReflection } from '../core/lensReflection.js'
 import { applyLensShading, deriveLensOpacity, resolveLensShadingConfig } from '../core/lensShading.js'
 import { createLensFilterMesh, deriveLensFilter, isLensFilterEnabled } from '../core/lensFilter.js'
 import { applyFrameReflection } from '../core/frameReflection.js'
-import { fetchBytes } from '../support/fetchBytes.js'
-
-/**
- * Downloads a model ahead of load(), so the download can start before the
- * renderer that load() needs exists. See MediaPipeThreeProvider.init.
- * @param {string} url
- */
-export function fetchModelBytes(url) {
-  return fetchBytes(url, 'glasses model')
-}
+import { fetchModelBytes } from './modelDownload.js'
 
 /**
  * Scales a freshly loaded scene to metres.
@@ -134,9 +125,9 @@ export class GlassesModelLoader {
   /**
    * @param {string} url
    * @param {string} [configKey]
-   * @param {{ bytes?: Promise<ArrayBuffer | null> | ArrayBuffer | null }} [options]
-   *   `bytes`: `url` already downloaded (fetchModelBytes). Null means that
-   *   download failed, and the model is requested again the normal way.
+   * @param {{ bytes?: Promise<ArrayBuffer> | null }} [options]
+   *   `bytes`: a download of `url` started earlier (fetchModelBytes). Without
+   *   it the model is downloaded now.
    */
   async load(url, configKey, { bytes } = {}) {
     if (!this.loader) {
@@ -149,12 +140,12 @@ export class GlassesModelLoader {
       return this.cache.get(cacheKey).clone(true)
     }
 
-    const downloaded = await bytes
     // parseAsync with the URL's base is exactly what loadAsync does once its own
     // request completes -- external textures and buffers resolve the same way.
-    const gltf = downloaded
-      ? await this.loader.parseAsync(downloaded, THREE.LoaderUtils.extractUrlBase(url))
-      : await this.loader.loadAsync(url)
+    const gltf = await this.loader.parseAsync(
+      await (bytes ?? fetchModelBytes(url)),
+      THREE.LoaderUtils.extractUrlBase(url),
+    )
     const model = gltf.scene ?? gltf.scenes?.[0]
     const modelConfig = getGlassesConfig(configKey)
     const materialProfile = modelConfig.materialProfile ?? {}

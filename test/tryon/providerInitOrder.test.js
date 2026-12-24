@@ -28,9 +28,7 @@ vi.mock('../../src/occlusion/FaceOccluder.js', () => ({
 }))
 
 vi.mock('../../src/models/GlassesModelLoader.js', () => {
-  stubs.fetchModelBytes = vi.fn(async (url) => ({ bytesFor: url }))
   return {
-    fetchModelBytes: stubs.fetchModelBytes,
     GlassesModelLoader: class {
       async init() { return this }
       async load(url, key, options) {
@@ -39,6 +37,11 @@ vi.mock('../../src/models/GlassesModelLoader.js', () => {
       }
     },
   }
+})
+
+vi.mock('../../src/models/modelDownload.js', () => {
+  stubs.fetchModelBytes = vi.fn(async (url) => ({ bytesFor: url }))
+  return { fetchModelBytes: stubs.fetchModelBytes }
 })
 
 const { MediaPipeThreeProvider } = await import('../../src/tryon/providers/MediaPipeThreeProvider.js')
@@ -148,5 +151,16 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     stubs.trackers[0].release()
     await flush()
     expect(stubs.trackers[0].dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a failed model download at once, without waiting for the face tracker', async () => {
+    const camera = deferred()
+    const provider = providerWithCamera(camera)
+    stubs.fetchModelBytes.mockRejectedValueOnce(new Error('no glasses'))
+    const outcome = provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
+      .then(() => 'started', (error) => error.message)
+    camera.resolve()
+
+    expect(await Promise.race([outcome, flush().then(() => 'still waiting')])).toBe('no glasses')
   })
 })

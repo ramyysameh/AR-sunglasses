@@ -32,7 +32,7 @@ const REMOTE_SKU_KEY = '__remote__'
  * Fetches this shop+product's fit metadata and model URL from the Shopify app
  * backend and adapts it into the engine's model-config shape. Returns the SKU
  * key to load, or null if the page names no product -- only then may callers
- * use the default SKU. Throws a TryonConfigError when a named product's config
+ * use the default SKU. Throws a GlassesUnavailableError when a named product's config
  * cannot be had, so its page never shows somebody else's glasses.
  * @returns {Promise<string | null>}
  */
