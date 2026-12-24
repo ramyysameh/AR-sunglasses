@@ -81,6 +81,13 @@ describe('GET /d/<token>', () => {
     expect(body).toContain('preview-back.jpg')
   })
 
+  // Flex rows stretch their items by default, which drew the square close-up as
+  // an oval beside the taller model photo.
+  it('never stretches a preview to the height of its neighbour', async () => {
+    const body = await (await getPage(TOKEN)).text()
+    expect(body).toMatch(/\.previews\{[^}]*align-items:flex-start/)
+  })
+
   it('escapes stored strings', async () => {
     h.design = design({ code: '<b>LU</b>' })
     const body = await (await getPage(TOKEN)).text()

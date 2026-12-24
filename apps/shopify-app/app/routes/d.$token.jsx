@@ -51,7 +51,7 @@ export const loader = async ({ params }) => {
 <style>
 body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;max-width:52rem;margin:1.5rem auto;padding:0 1rem;color:#111}
 h1{margin:0 0 .25rem}dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}dt{font-weight:600}dd{margin:0}
-.previews{display:flex;flex-wrap:wrap;gap:1rem}.previews img{max-width:16rem;height:auto;border:1px solid #ccc}
+.previews{display:flex;flex-wrap:wrap;align-items:flex-start;gap:1rem}.previews img{max-width:16rem;height:auto;border:1px solid #ccc}
 ul.files{padding:0;list-style:none}ul.files li{margin:.4rem 0}ul.files a{font-weight:600}
 @media print{ul.files{display:none}}
 </style>
