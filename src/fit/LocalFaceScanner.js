@@ -10,6 +10,12 @@ const DEFAULT_STAGE_TARGETS = {
   neutralReturn: 0,
 }
 
+// Someone who holds the phone off to one side never gives a front view, and used
+// to wait forever for glasses. After this long the scan takes the turned view
+// instead; the fit corrects itself the first time they face the camera.
+const TURNED_WAIT_MS = 1200
+const TURNED_MAX_YAW_DEG = 35
+
 const DEFAULT_MIN_POSE_QUALITY = 0.64
 const DEFAULT_MAX_ANCHOR_VELOCITY = 0.014
 
@@ -84,12 +90,15 @@ export class LocalFaceScanner {
     this.stageTargets = options.stageTargets ?? DEFAULT_STAGE_TARGETS
     this.minPoseQuality = options.minPoseQuality ?? DEFAULT_MIN_POSE_QUALITY
     this.maxAnchorVelocity = options.maxAnchorVelocity ?? DEFAULT_MAX_ANCHOR_VELOCITY
+    this.now = options.now ?? (() => performance.now())
     this.samples = {
       front: [],
       yawLeft: [],
       yawRight: [],
       neutralReturn: [],
     }
+    this.turnedSamples = []
+    this.firstPoseAt = null
     this.lastPose = null
     this.profile = null
     this.frozen = false
@@ -104,6 +113,8 @@ export class LocalFaceScanner {
       yawRight: [],
       neutralReturn: [],
     }
+    this.turnedSamples = []
+    this.firstPoseAt = null
     this.lastPose = null
     this.profile = null
   }
@@ -121,6 +132,8 @@ export class LocalFaceScanner {
       return this.getState()
     }
 
+    this.firstPoseAt ??= this.now()
+
     const stable = isStablePose(
       pose,
       this.lastPose,
@@ -135,14 +148,15 @@ export class LocalFaceScanner {
 
     const yaw = yawFromPose(pose)
     const stage = this._stageForPoseYaw(yaw)
-    if (!stage) {
-      return this.getState()
-    }
     const sample = {
       pose,
       yaw,
       headPosition: matrixPosition(pose.rawMatrix),
       createdAt: performance.now(),
+    }
+    if (!stage) {
+      this._addTurnedSample(sample)
+      return this.getState()
     }
 
     this.samples[stage].push(sample)
@@ -155,6 +169,23 @@ export class LocalFaceScanner {
     }
 
     return this.getState()
+  }
+
+  /** Falls back to a turned view once a front one has had its chance. */
+  _addTurnedSample(sample) {
+    if (this.profile || Math.abs(sample.yaw) > TURNED_MAX_YAW_DEG) return
+
+    this.turnedSamples.push(sample)
+    if (this.turnedSamples.length > this.stageTargets.front) this.turnedSamples.shift()
+
+    if (
+      this.turnedSamples.length >= this.stageTargets.front &&
+      this.now() - this.firstPoseAt >= TURNED_WAIT_MS
+    ) {
+      // A turned face measures too narrow, so leave the width out: readers fall
+      // back to the live measurement.
+      this.profile = { ...this._buildProfile(this.turnedSamples), faceWidth: null, scale: null }
+    }
   }
 
   _hasEnoughSamples() {
@@ -195,13 +226,12 @@ export class LocalFaceScanner {
     return Math.min(1, this.samples[stage].length / target)
   }
 
-  _buildProfile() {
+  _buildProfile(frontSamples = this.samples.front) {
     const allSamples = [
-      ...this.samples.front,
+      ...frontSamples,
       ...this.samples.yawLeft,
       ...this.samples.yawRight,
     ]
-    const frontSamples = this.samples.front
     const leftIris = averageAnchor(frontSamples, 'leftIris')
     const rightIris = averageAnchor(frontSamples, 'rightIris')
     const leftCheek = averageAnchor(frontSamples, 'leftCheek')
@@ -213,9 +243,9 @@ export class LocalFaceScanner {
     return {
       isReady: true,
       quality: 1,
-      frontPose: this._averageStagePose('front'),
-      yawLeftPose: this._averageStagePose('yawLeft'),
-      yawRightPose: this._averageStagePose('yawRight'),
+      frontPose: this._averageStagePose(frontSamples),
+      yawLeftPose: this._averageStagePose(this.samples.yawLeft),
+      yawRightPose: this._averageStagePose(this.samples.yawRight),
       faceWidth: average(frontSamples.map((sample) => sample.pose.faceMetrics.weightedFaceSpan)),
       bridgeAnchor,
       eyeLine: {
@@ -237,9 +267,7 @@ export class LocalFaceScanner {
     }
   }
 
-  _averageStagePose(stage) {
-    const samples = this.samples[stage]
-
+  _averageStagePose(samples) {
     return {
       yaw: average(samples.map((sample) => sample.yaw)),
       headDepth: average(samples.map((sample) => sample.headPosition.z).filter(Number.isFinite)),
