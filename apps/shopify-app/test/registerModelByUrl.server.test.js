@@ -24,9 +24,11 @@ vi.mock('../app/storage.server.js', () => ({
 
 const { registerModelByUrl } = await import('../app/models.server.js')
 
-const URL_A = 'https://cdn.shopify.com/s/files/1/0001/registerModelByUrl-a.glb'
-const URL_B = 'https://cdn.shopify.com/s/files/1/0001/registerModelByUrl-b.glb'
+const URL_A = 'https://cdn.shopify.com/s/files/1/0000/0001/files/registerModelByUrl-a.glb'
+const URL_B = 'https://cdn.shopify.com/s/files/1/0000/0001/files/registerModelByUrl-b.glb'
 const SHOP = 'block-attr-test.myshopify.com'
+// Every fixture shop is store number 1, the owner of the links above.
+const getShopGid = async () => 'gid://shopify/Shop/1'
 
 const GOOD = [
   -0.069, 0, 0.02, 0.069, 0, 0.02, 0, 0.024, 0.02,
@@ -93,7 +95,7 @@ describe('registerModelByUrl', () => {
     const bytes = await taggedGlbBytes()
     const fetchSpy = stubFetchReturning(bytes)
 
-    const res = await registerModelByUrl(prisma, URL_A, SHOP)
+    const res = await registerModelByUrl(prisma, URL_A, SHOP, getShopGid)
 
     expect(res.modelUrl).toMatch(/^\/models\/.+\.glb$/)
     expect(res.fitMetadata.version).toBe('eyewear-v1')
@@ -111,8 +113,8 @@ describe('registerModelByUrl', () => {
     const bytes = await taggedGlbBytes()
     const fetchSpy = stubFetchReturning(bytes)
 
-    const first = await registerModelByUrl(prisma, URL_B, SHOP)
-    const second = await registerModelByUrl(prisma, URL_B, SHOP)
+    const first = await registerModelByUrl(prisma, URL_B, SHOP, getShopGid)
+    const second = await registerModelByUrl(prisma, URL_B, SHOP, getShopGid)
 
     expect(second.modelUrl).toBe(first.modelUrl)
     expect(fetchSpy).toHaveBeenCalledTimes(1)
@@ -134,7 +136,7 @@ describe('registerModelByUrl shop attribution', () => {
     // only safe outcome. The throw is now a tagged SHOP_INVALID rather than a
     // bare TypeError, so the route can map it to 400 without matching on prose.
     for (const bad of [undefined, null, '', 'not-a-shop', 123]) {
-      await expect(registerModelByUrl(prisma, URL_A, bad)).rejects.toMatchObject({
+      await expect(registerModelByUrl(prisma, URL_A, bad, getShopGid)).rejects.toMatchObject({
         code: 'SHOP_INVALID',
       })
     }
@@ -144,7 +146,7 @@ describe('registerModelByUrl shop attribution', () => {
   it('purgeShopData erases a block-registered model', async () => {
     const bytes = await taggedGlbBytes()
     stubFetchReturning(bytes)
-    await registerModelByUrl(prisma, URL_A, SHOP)
+    await registerModelByUrl(prisma, URL_A, SHOP, getShopGid)
     expect(await prisma.modelAsset.count({ where: { shop: SHOP } })).toBe(1)
 
     const { purgeShopData } = await import('../app/webhooks.server.js')
@@ -172,7 +174,7 @@ describe('registerModelByUrl security gates', () => {
     }
 
     for (const bad of [undefined, null, '', 'not-a-shop', 123]) {
-      await expect(registerModelByUrl(spyPrisma, URL_A, bad)).rejects.toMatchObject({
+      await expect(registerModelByUrl(spyPrisma, URL_A, bad, getShopGid)).rejects.toMatchObject({
         code: 'SHOP_INVALID',
       })
     }
@@ -183,7 +185,7 @@ describe('registerModelByUrl security gates', () => {
     // Tracked even though nothing should be created for it -- if the check
     // regresses, the row this test would then create must still be cleaned up.
     const stranger = trackShop(`not-installed-${randomUUID().slice(0, 8)}.myshopify.com`)
-    await expect(registerModelByUrl(prisma, URL_A, stranger)).rejects.toMatchObject({
+    await expect(registerModelByUrl(prisma, URL_A, stranger, getShopGid)).rejects.toMatchObject({
       code: 'SHOP_NOT_INSTALLED',
     })
     expect(await prisma.modelAsset.count({ where: { shop: stranger } })).toBe(0)
@@ -194,8 +196,8 @@ describe('registerModelByUrl security gates', () => {
     // against an off-by-one that locks merchants out one model early.
     const { MAX_MODELS_PER_SHOP } = await import('../app/models.server.js')
     const quotaShop = await installShop(`quota-${randomUUID().slice(0, 8)}.myshopify.com`)
-    const FIRST = 'https://cdn.shopify.com/quota-first.glb'
-    const SECOND = 'https://cdn.shopify.com/quota-second.glb'
+    const FIRST = 'https://cdn.shopify.com/s/files/1/0000/0001/files/quota-first.glb'
+    const SECOND = 'https://cdn.shopify.com/s/files/1/0000/0001/files/quota-second.glb'
 
     // One short of the limit.
     await prisma.modelAsset.createMany({
@@ -209,18 +211,18 @@ describe('registerModelByUrl security gates', () => {
     stubFetchReturning(await taggedGlbBytes())
 
     // At MAX-1: succeeds, taking the shop to exactly MAX.
-    const ok = await registerModelByUrl(prisma, FIRST, quotaShop)
+    const ok = await registerModelByUrl(prisma, FIRST, quotaShop, getShopGid)
     expect(ok.modelUrl).toMatch(/^\/models\/.+\.glb$/)
     expect(await prisma.modelAsset.count({ where: { shop: quotaShop } })).toBe(MAX_MODELS_PER_SHOP)
 
     // At MAX: rejects.
-    await expect(registerModelByUrl(prisma, SECOND, quotaShop)).rejects.toMatchObject({
+    await expect(registerModelByUrl(prisma, SECOND, quotaShop, getShopGid)).rejects.toMatchObject({
       code: 'QUOTA_EXCEEDED',
     })
 
     // Dedupe must still resolve for a shop at its limit, or a merchant who hits
     // the cap loses access to models they already registered.
-    const resolved = await registerModelByUrl(prisma, FIRST, quotaShop)
+    const resolved = await registerModelByUrl(prisma, FIRST, quotaShop, getShopGid)
     expect(resolved.modelUrl).toBe(ok.modelUrl)
     // No inline cleanup: afterAll removes every tracked shop, so a failure
     // above cannot leak rows into the shared database.
@@ -243,7 +245,7 @@ describe('registerModelByUrl security gates', () => {
     }
 
     await expect(
-      registerModelByUrl(spyPrisma, 'https://evil.example.com/a.glb', 'ok.myshopify.com'),
+      registerModelByUrl(spyPrisma, 'https://evil.example.com/a.glb', 'ok.myshopify.com', getShopGid),
     ).rejects.toMatchObject({ code: 'URL_NOT_ALLOWED' })
 
     expect(modelAssetFindFirst).not.toHaveBeenCalled()
@@ -258,7 +260,7 @@ describe('registerModelByUrl security gates', () => {
     // check were removed.
     const urlShop = await installShop(`urlcheck-${randomUUID().slice(0, 8)}.myshopify.com`)
     await expect(
-      registerModelByUrl(prisma, 'https://evil.example.com/a.glb', urlShop),
+      registerModelByUrl(prisma, 'https://evil.example.com/a.glb', urlShop, getShopGid),
     ).rejects.toMatchObject({ code: 'URL_NOT_ALLOWED' })
   })
 })

@@ -55,6 +55,23 @@ export function assertAllowedGlbUrl(url) {
 }
 
 /**
+ * The number of the store whose Settings -> Files a CDN url points into, or null.
+ * Shopify writes it into the path in groups of four digits, zero-padded: store
+ * 12345678901 serves from /s/files/1/0123/4567/8901/files/. Not a documented
+ * contract, so anything of another shape is null and gets refused; it matched
+ * all 10 stores checked on 2026-12-24.
+ *
+ * One file name directly under /files/, with no encoded slash, backslash or
+ * percent sign: the CDN must not be able to read the path as another store's.
+ */
+export function storeNumberOf(url) {
+  const { pathname } = new URL(url)
+  if (/%(2f|5c|25)/i.test(pathname)) return null
+  const match = pathname.match(/^\/s\/files\/1((?:\/\d{4}){2,})\/files\/[^/]+$/)
+  return match ? match[1].replaceAll('/', '').replace(/^0+/, '') : null
+}
+
+/**
  * Fetches a GLB from an allowlisted host under strict size and time bounds.
  *
  * `redirect: 'error'` is load-bearing. The previous implementation called bare
