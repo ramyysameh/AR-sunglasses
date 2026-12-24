@@ -1,5 +1,6 @@
-/** Waits before the second and third tries. */
-const RETRY_DELAYS_MS = [500, 1500]
+import { requestWithRetry } from './requestWithRetry.js'
+
+const TRIES = 3
 
 /**
  * Why the shop's glasses cannot be shown. It ends the session and releases the
@@ -14,6 +15,7 @@ export class GlassesUnavailableError extends Error {
   constructor(message, { recoverable, cause }) {
     super(message)
     this.name = 'GlassesUnavailableError'
+    this.reason = recoverable ? 'glasses-failed' : 'glasses-refused'
     this.recoverable = recoverable
     this.cause = cause
   }
@@ -26,27 +28,6 @@ function refusal(status) {
   if (status === 408 || status === 429) return null
   if (status >= 400 && status < 500) return 'Try-on isn’t available for this product right now.'
   return null
-}
-
-async function requestOnce(url, what, read, silenceMs) {
-  const controller = new AbortController()
-  let timer
-  const heard = () => {
-    clearTimeout(timer)
-    timer = setTimeout(() => controller.abort(), silenceMs)
-  }
-  heard()
-  try {
-    const response = await fetch(url, { signal: controller.signal })
-    if (!response.ok) {
-      const cause = new Error(`${what} request failed with status ${response.status}`)
-      const message = refusal(response.status)
-      throw message ? new GlassesUnavailableError(message, { recoverable: false, cause }) : cause
-    }
-    return await read(response, heard)
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 /**
@@ -66,18 +47,19 @@ async function requestOnce(url, what, read, silenceMs) {
  * @throws {GlassesUnavailableError}
  */
 export async function requestGlasses(url, { what, read, silenceMs, lastStartMs }) {
-  const started = Date.now()
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await requestOnce(url, what, read, silenceMs)
-    } catch (error) {
-      if (error instanceof GlassesUnavailableError) throw error
-      console.warn(`${what} request ${attempt + 1} failed:`, error)
-      const delay = RETRY_DELAYS_MS[attempt]
-      if (delay === undefined || Date.now() - started + delay > lastStartMs) {
-        throw new GlassesUnavailableError('We couldn’t load these glasses. Please try again.', { recoverable: true, cause: error })
-      }
-      await new Promise((resolve) => setTimeout(resolve, delay))
-    }
+  try {
+    return await requestWithRetry(Array(TRIES).fill(url), {
+      what,
+      read,
+      silenceMs,
+      lastStartMs,
+      refuse: (status, cause) => {
+        const message = refusal(status)
+        return message && new GlassesUnavailableError(message, { recoverable: false, cause })
+      },
+    })
+  } catch (error) {
+    if (error instanceof GlassesUnavailableError) throw error
+    throw new GlassesUnavailableError('We couldn’t load these glasses. Please try again.', { recoverable: true, cause: error })
   }
 }

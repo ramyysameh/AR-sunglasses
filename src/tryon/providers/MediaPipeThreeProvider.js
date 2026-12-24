@@ -12,10 +12,37 @@ import { LocalFaceScanner } from '../../fit/LocalFaceScanner.js'
 import { getGlassesConfig, getGlassesModelUrl } from '../../config/arConfig.js'
 import { TryOnEventEmitter } from '../TryOnEventEmitter.js'
 import { CameraError, describeCameraError } from '../../support/capabilities.js'
+import { TryOnError } from '../../support/tryOnError.js'
+import { watchCamera } from '../../support/watchCamera.js'
 import { whenShown } from '../../support/whenShown.js'
+import { whenVisible } from '../../support/whenVisible.js'
+
+/** How long a camera that was allowed may take to send its first picture. */
+const FIRST_PICTURE_MS = 15_000
+/** A camera that stops again this soon after being restarted is not restarted again. */
+const CAMERA_RELAPSE_MS = 30_000
 
 function stopStream(stream) {
   stream?.getTracks?.().forEach((track) => track.stop())
+}
+
+/** Rejects if `showing` takes longer than FIRST_PICTURE_MS with the page in view. */
+async function withinPictureTime(showing) {
+  let timer
+  const late = Symbol('late')
+  const wait = () => new Promise((resolve) => { timer = setTimeout(() => resolve(late), FIRST_PICTURE_MS) })
+  try {
+    let result = await Promise.race([showing, wait()])
+    // A page in the background gets no pictures; that time does not count.
+    while (result === late && typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      result = await Promise.race([showing, whenVisible().then(wait)])
+    }
+    if (result === late) {
+      throw new TryOnError('camera-silent', 'Your camera isn’t sending a picture. Close other apps that use it, then tap “Try again”.')
+    }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export class MediaPipeThreeProvider extends TryOnEventEmitter {
@@ -39,6 +66,12 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     this._trackerReady = null
     this._prepareFailed = false
     this._abandoned = false
+    this._running = false
+    /** What is being recovered right now: 'camera', 'tracker'. */
+    this._outages = new Set()
+    this._trackerError = null
+    this._cameraRestartedAt = -Infinity
+    this._stopWatchingCamera = null
   }
 
   async init(container, config = {}) {
@@ -55,8 +88,7 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
 
     this._prepareDom()
 
-    // The camera prompt waits on the shopper; the face tracker (~7 MB from two
-    // CDNs) and the glasses GLB (1-4 MB) wait on the network. None needs the
+    // The camera prompt waits on the shopper; the face tracker (~6 MB) and the glasses GLB (1-4 MB) wait on the network. None needs the
     // others, so all three start now. Run in sequence, every byte of those
     // downloads sat behind the shopper's tap on "Allow".
     //
@@ -70,7 +102,14 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     })
     // Fails when either the config or the model cannot be had.
     const glassesReady = modelDownload.then(({ bytes }) => bytes)
-    const trackerReady = new FaceTracker().init().then((tracker) => {
+    const trackerReady = new FaceTracker({
+      onInterrupted: () => this._interrupted('tracker'),
+      onRecovered: () => this._recovered('tracker'),
+      onFailed: (error) => {
+        this._trackerError = error
+        this._end(error)
+      },
+    }).init().then((tracker) => {
       tracker.warmUp()
       return tracker
     })
@@ -88,7 +127,7 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
 
   /** Whether only the camera is missing, so that resume() is all a retry needs. */
   get canResume() {
-    return Boolean(this._prepared) && !this._prepareFailed && !this._abandoned
+    return Boolean(this._prepared) && !this._prepareFailed && !this._trackerError && !this._abandoned
   }
 
   /**
@@ -183,18 +222,88 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
   }
 
   async start() {
+    // It can fail while the try-on is still waiting to be opened.
+    if (this._trackerError) throw this._trackerError
     const modelConfig = getGlassesConfig(this.currentSkuKey)
     this.renderLoop.start({
       faceTracker: this.faceTracker,
       landmarkProcessor: this.landmarkProcessor,
       modelConfig,
     })
+    this._running = true
+    this.canvas.style.visibility = ''
+    this._watchCamera()
     this.emit('tracking', { provider: this.name, sku: this.currentSkuKey })
   }
 
   async stop() {
-    this.renderLoop?.stop?.()
+    this._halt()
     this.emit('trackingLost', { provider: this.name })
+  }
+
+  _halt() {
+    this._running = false
+    this._stopWatchingCamera?.()
+    this._stopWatchingCamera = null
+    this._outages.clear()
+    this.renderLoop?.stop?.()
+  }
+
+  /** Ends a running session for good, saying why. */
+  _end(error) {
+    if (!this._running) return
+    this._halt()
+    stopStream(this.stream)
+    this.stream = null
+    // Or the last drawn glasses hang behind the message.
+    this.canvas.style.visibility = 'hidden'
+    this.emit('failed', { error })
+  }
+
+  /** Something stopped that is being started again: tell the shopper to wait. */
+  _interrupted(part) {
+    if (!this._running) return
+    this._outages.add(part)
+    this._setLoading('One moment…')
+  }
+
+  _recovered(part) {
+    if (!this._outages.delete(part)) return
+    if (!this._outages.size) this._setLoading('')
+    this.emit('recovered', { part })
+  }
+
+  _watchCamera() {
+    // The ?mock= camera is stepped by hand in test runs, so it often stands still.
+    if (!this.stream || new URLSearchParams(window.location.search).has('mock')) return
+    this._stopWatchingCamera = watchCamera(this.video, this.stream, () => this._restartCamera())
+  }
+
+  async _restartCamera() {
+    this._stopWatchingCamera = null
+    if (Date.now() - this._cameraRestartedAt < CAMERA_RELAPSE_MS) {
+      this._end(new TryOnError('camera-lost', 'Your camera stopped. Close other apps that use it, then tap “Try again”.'))
+      return
+    }
+    this._interrupted('camera')
+    stopStream(this.stream)
+    this.stream = null
+    try {
+      await this._startCamera()
+    } catch (error) {
+      this._end(error)
+      return
+    }
+    if (!this._running) {
+      // Closed or ended meanwhile: never leave a camera on that nobody asked for.
+      stopStream(this.stream)
+      this.stream = null
+      return
+    }
+    this._cameraRestartedAt = Date.now()
+    this._checkVideoResize()
+    this._watchCamera()
+    this._recovered('camera')
   }
 
   /**
@@ -268,11 +377,12 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
       return
     }
 
+    let stream
     try {
       // Keep constraints minimal — on iOS Safari, requesting a specific
       // width/height can make it hand back a 1x1 green placeholder instead of a
       // real stream. Just ask for the front camera and take whatever it gives.
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user' },
         audio: false,
       })
@@ -280,10 +390,22 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
       throw new CameraError(describeCameraError(error), error)
     }
 
-    this.video.srcObject = this.stream
+    if (this._abandoned) {
+      // Closed while the browser was still asking. The video may already
+      // belong to a new start.
+      stopStream(stream)
+      throw new Error('Try-on start was abandoned')
+    }
+
+    this.stream = stream
+    this.video.srcObject = stream
     this.video.muted = true
     this.video.playsInline = true
+    await withinPictureTime(this._showPicture())
+  }
 
+  /** Resolves once the camera's picture has a size and is playing. */
+  async _showPicture() {
     await new Promise((resolve) => {
       if (this.video.readyState >= 1 && this.video.videoWidth > 0 && this.video.videoHeight > 0) {
         resolve()
@@ -294,14 +416,14 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     })
 
     try {
-      await this.video.play()
+      await this.video.play().catch(async (error) => {
+        if (error?.name !== 'AbortError') throw error
+        await new Promise((resolve) => requestAnimationFrame(() => resolve()))
+        await this.video.play()
+      })
     } catch (error) {
-      if (error?.name !== 'AbortError') {
-        throw error
-      }
-
-      await new Promise((resolve) => requestAnimationFrame(() => resolve()))
-      await this.video.play()
+      // Not a permission problem, whatever its name: the camera is already on.
+      throw new CameraError(describeCameraError(null), error)
     }
   }
 
@@ -504,6 +626,6 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     // and the glasses simply appear once it locks.
     this._scanLocked = Boolean(scanState?.isReady)
     this.emit('scan', scanState)
-    this._setLoading('')
+    if (!this._outages.size) this._setLoading('')
   }
 }

@@ -1,25 +1,10 @@
 /**
  * MediaPipe FaceLandmarker wrapper that returns the raw per-frame result for the AR pipeline.
  */
-import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision'
-import { fetchBytes } from '../support/fetchBytes.js'
-
-/**
- * A one-chunk stream over bytes that may still be downloading. A failed
- * download errors the stream, so it surfaces from MediaPipe's own read.
- * @param {Promise<ArrayBuffer>} bytes
- */
-function readerFor(bytes) {
-  return new ReadableStream({
-    async start(controller) {
-      controller.enqueue(new Uint8Array(await bytes))
-      controller.close()
-    },
-  }).getReader()
-}
-
-const DEFAULT_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
-const DEFAULT_WASM_ROOT = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm'
+import { FaceLandmarker } from '@mediapipe/tasks-vision'
+import { TryOnError } from '../support/tryOnError.js'
+import { whenVisible } from '../support/whenVisible.js'
+import { trackerFiles } from './trackerFiles.js'
 
 // Some phones start the GPU tracker without an error, but it never sees the
 // camera picture: "no face" forever, or landmarks far outside the picture. The
@@ -33,7 +18,27 @@ const MAX_BLIND_STEP_MS = 500
 const TAKEOVER_FRAMES = 5
 const COPY_MAX_SIDE = 640
 
+// Waits before each try at replacing a tracker whose graphics were taken away.
+const RESTART_DELAYS_MS = [0, 1000, 3000]
+// Replacements per session. A phone that keeps taking them away is out of memory.
+const MAX_RESTARTS = 4
+
 const NO_FACE = Object.freeze({ faceLandmarks: [], facialTransformationMatrixes: [] })
+
+/**
+ * The canvas MediaPipe draws on, chosen as MediaPipe itself would (Safari
+ * before 17 cannot do WebGL off the page). It is made here only so that we can
+ * hear when the browser takes its graphics context away: MediaPipe does not
+ * notice, and just reports "no face" from then on.
+ */
+function createTrackerCanvas() {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const agent = navigator.userAgent
+    const safari = agent.includes('Safari') && !agent.includes('Chrome')
+    if (!safari || Number(agent.match(/Version\/(\d+).*Safari/)?.[1]) >= 17) return new OffscreenCanvas(1, 1)
+  }
+  return typeof document === 'undefined' ? undefined : document.createElement('canvas')
+}
 
 /** Whether the first face is somewhere a face in the picture could be. */
 function hasUsableFace(result) {
@@ -73,10 +78,27 @@ function createFrameCopier() {
   }
 }
 
+/** Closing a tracker without a graphics context may throw; it is gone either way. */
+function closeQuietly(landmarker) {
+  try {
+    landmarker?.close?.()
+  } catch (error) {
+    console.warn('Face tracker did not close cleanly:', error)
+  }
+}
+
 export class FaceTracker {
+  /**
+   * @param {object} [options]
+   * @param {{ load: () => Promise<{ fileset: object, model: Uint8Array }> }} [options.files]
+   * @param {(video: HTMLVideoElement) => ImageData} [options.copyFrame]
+   * @param {() => void} [options.onInterrupted] its graphics were taken away; it is being replaced
+   * @param {() => void} [options.onRecovered] the replacement is running
+   * @param {(error: TryOnError) => void} [options.onFailed] it could not be replaced
+   */
   constructor(options = {}) {
-    this.modelAssetPath = options.modelAssetPath ?? DEFAULT_MODEL_URL
-    this.wasmRoot = options.wasmRoot ?? DEFAULT_WASM_ROOT
+    this._files = options.files ?? trackerFiles
+    this._on = options
     this.faceLandmarker = null
     this.lastVideoTime = null
     this.lastResult = null
@@ -91,6 +113,7 @@ export class FaceTracker {
     this._backup = null
     this._backupRequested = false
     this._backupOnlyFrames = 0
+    this._restarts = 0
   }
 
   async init() {
@@ -99,24 +122,62 @@ export class FaceTracker {
   }
 
   async _createLandmarker(delegate) {
-    // Given a modelAssetPath, MediaPipe only requests the model (~3.8 MB) once
-    // it has downloaded and compiled its WASM runtime (~3 MB), so the two
-    // largest downloads in the try-on ran back to back. Start the model now and
-    // hand MediaPipe a reader that waits on it: the WASM still loads exactly as
-    // before, but by the time MediaPipe asks for the model it is in flight or done.
-    const modelAssetBuffer = readerFor(fetchBytes(this.modelAssetPath, 'face tracker model'))
-    const filesetResolver = await FilesetResolver.forVisionTasks(this.wasmRoot)
-
-    return FaceLandmarker.createFromOptions(filesetResolver, {
-      baseOptions: {
-        modelAssetBuffer,
-        delegate,
-      },
+    const { fileset, model } = await this._files.load()
+    const canvas = createTrackerCanvas()
+    const landmarker = await FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetBuffer: model, delegate },
+      canvas,
       runningMode: 'VIDEO',
       numFaces: 1,
       outputFaceBlendshapes: false,
       outputFacialTransformationMatrixes: true,
     })
+    canvas?.addEventListener('webglcontextlost', () => this._contextLost(landmarker))
+    return landmarker
+  }
+
+  _contextLost(landmarker) {
+    if (this._disposed) return
+    if (landmarker === this._backup) this._closeBackup()
+    else if (landmarker === this.faceLandmarker) this._restart()
+  }
+
+  /** Replaces a tracker whose graphics context is gone. Until then there is no face. */
+  async _restart() {
+    const lost = this.faceLandmarker
+    this.faceLandmarker = null
+    this.lastResult = null
+    this.lastVideoTime = null
+    this._closeBackup()
+    closeQuietly(lost)
+    this._on.onInterrupted?.()
+    this._restarts += 1
+
+    let cause = new Error('the browser keeps taking the graphics away')
+    if (this._restarts <= MAX_RESTARTS) {
+      for (const delay of RESTART_DELAYS_MS) {
+        await new Promise((resolve) => setTimeout(resolve, delay))
+        await whenVisible()
+        if (this._disposed) return
+        try {
+          const landmarker = await this._createLandmarker(this.delegate)
+          if (this._disposed) {
+            closeQuietly(landmarker)
+            return
+          }
+          this.faceLandmarker = landmarker
+          this._gpuWorks = false
+          this._blindMs = 0
+          this._on.onRecovered?.()
+          return
+        } catch (error) {
+          console.warn('Face tracker could not be restarted:', error)
+          cause = error
+        }
+      }
+    }
+    if (this._disposed) return
+    this._on.onFailed?.(new TryOnError('tracker-lost', 'The try-on was interrupted. Please try again.', { cause }))
   }
 
   /** Loads the CPU tracker beside the GPU one. A failure leaves things as they were. */
@@ -138,7 +199,7 @@ export class FaceTracker {
 
   _closeBackup() {
     if (!this._backup) return
-    this._backup.close()
+    closeQuietly(this._backup)
     this._backup = null
     this._backupRequested = false
     this._backupOnlyFrames = 0

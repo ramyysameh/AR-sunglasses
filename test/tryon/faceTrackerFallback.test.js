@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mp = vi.hoisted(() => ({ created: [], hold: null }))
 
 vi.mock('@mediapipe/tasks-vision', () => ({
-  FilesetResolver: { forVisionTasks: vi.fn(async () => ({})) },
+  FilesetResolver: { isSimdSupported: async () => true },
   FaceLandmarker: {
     createFromOptions: vi.fn(async (fileset, options) => {
       const landmarker = { delegate: options.baseOptions.delegate, close: vi.fn(), detectForVideo: vi.fn(() => mp[landmarker.delegate]()) }
@@ -29,7 +29,7 @@ const pixels = { data: new Uint8ClampedArray(4), width: 1, height: 1 }
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 
 async function startTracker() {
-  const tracker = await new FaceTracker({ copyFrame: () => pixels }).init()
+  const tracker = await new FaceTracker({ files: { load: async () => ({ fileset: {}, model: new Uint8Array([1]) }) }, copyFrame: () => pixels }).init()
   const video = { readyState: 2, currentTime: 0, videoWidth: 480, videoHeight: 640 }
   let time = 0
   /** Plays `ms` of 30 fps video and returns the last result. */
@@ -54,7 +54,6 @@ beforeEach(() => {
   mp.hold = null
   mp.GPU = nothing
   mp.CPU = () => face()
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array([1]))))
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 

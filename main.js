@@ -6,6 +6,7 @@ import { toEngineModelConfig } from './src/tryon/fitMetadataAdapter.js'
 import { buildRegisterModelUrl } from './src/tryon/registerModelUrl.js'
 import { applyPreviewLayout } from './src/tryon/previewLayout.js'
 import { fetchTryonConfig } from './src/tryon/tryonConfigRequest.js'
+import { createFailureReporter } from './src/support/failureReport.js'
 
 const video = document.getElementById('camera-feed')
 const canvas = document.getElementById('overlay-canvas')
@@ -23,6 +24,7 @@ const src = params.get('src') || undefined
 const previewToken = params.get('pt') || undefined
 
 applyPreviewLayout(params, document.body)
+const reportFailure = createFailureReporter({ shop, src })
 
 let tryOnEngine = null
 
@@ -195,13 +197,9 @@ async function startEngine() {
 
   setLoading('Preparing your try‑on…')
   tryOnEngine = new TryOnEngine()
-  tryOnEngine.on('error', ({ error, recoverable }) => {
-    const message = error?.message ?? String(error)
-    console.warn('Try-on provider warning:', message)
-    if (!recoverable) {
-      setLoading(message, { isError: true })
-    }
-  })
+  // Went wrong after it was running, and could not be put right by itself.
+  tryOnEngine.on('failed', ({ error }) => { showFailure(error) })
+  tryOnEngine.on('recovered', ({ part }) => { reportFailure(`recovered-${part}`) })
   tryOnEngine.on('ready', ({ provider: activeProvider }) => {
     container.dataset.provider = activeProvider
   })
@@ -211,9 +209,33 @@ async function startEngine() {
   setLoading('')
 }
 
+/** Tells the shopper what went wrong, with "Try again" where that can help. */
+async function showFailure(error) {
+  console.error('AR try-on failed:', error)
+  reportFailure(error?.reason)
+  const recoverable = Boolean(error?.recoverable)
+  // Tear down a partial session before a retry, unless only the camera failed
+  // (the provider has released that already).
+  if (!recoverable || !tryOnEngine?.canResume) {
+    await tryOnEngine?.destroy?.().catch(() => {})
+    tryOnEngine = null
+  }
+
+  setLoading(error?.message ?? 'Couldn’t start the try-on.', {
+    isError: true,
+    onRetry: recoverable
+      ? () => {
+          setLoading('Preparing your try‑on…')
+          main()
+        }
+      : null,
+  })
+}
+
 async function main() {
   const environment = checkEnvironment()
   if (!environment.ok) {
+    reportFailure(environment.reason)
     setLoading(environment.message ?? 'This device can’t run the try-on.', { isError: true })
     return
   }
@@ -228,19 +250,7 @@ async function main() {
       await startEngine()
     }
   } catch (error) {
-    console.error('Failed to start AR try-on app:', error)
-    const recoverable = Boolean(error?.recoverable)
-    // Tear down a partial session before a retry, unless only the camera failed
-    // (the provider has released that already).
-    if (!recoverable || !tryOnEngine?.canResume) {
-      await tryOnEngine?.destroy?.().catch(() => {})
-      tryOnEngine = null
-    }
-
-    setLoading(error?.message ?? 'Couldn’t start the try-on.', {
-      isError: true,
-      onRetry: recoverable ? () => { main() } : null,
-    })
+    await showFailure(error)
   }
 }
 

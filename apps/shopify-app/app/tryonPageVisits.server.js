@@ -2,37 +2,19 @@
 // Stores only shop, UTC day, source and a counter: never an IP, user agent,
 // cookie, product or time of day.
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
-function utcMidnight(date) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))
-}
+import { bookkeep, DAY_MS, utcMidnight } from './dailyCounts.server.js'
 
 /**
  * Counts one page view. Never throws and never waits longer than `timeoutMs`:
  * a slow or failing database must not slow or break the shopper's page.
  */
-export async function recordTryonPageVisit(prisma, { shop, source, now = new Date(), timeoutMs = 300 }) {
-  let timer
-  try {
-    const day = utcMidnight(now)
-    const write = Promise.resolve(
-      prisma.tryonPageVisit.upsert({
-        where: { shop_day_source: { shop, day, source } },
-        create: { shop, day, source, count: 1 },
-        update: { count: { increment: 1 } },
-      }),
-    )
-    write.catch(() => {}) // a late rejection after the timeout must not go unhandled
-    const timeout = new Promise((resolve) => {
-      timer = setTimeout(resolve, timeoutMs)
-    })
-    await Promise.race([write, timeout])
-  } catch {
-    // swallowed on purpose
-  } finally {
-    clearTimeout(timer)
-  }
+export async function recordTryonPageVisit(prisma, { shop, source, now = new Date(), timeoutMs }) {
+  const day = utcMidnight(now)
+  await bookkeep(() => prisma.tryonPageVisit.upsert({
+    where: { shop_day_source: { shop, day, source } },
+    create: { shop, day, source, count: 1 },
+    update: { count: { increment: 1 } },
+  }), timeoutMs)
 }
 
 /**

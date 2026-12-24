@@ -16,6 +16,10 @@ describe("privacy page", () => {
     );
   });
 
+  it("discloses anonymous daily failure counts", () => {
+    expect(text).toContain("Daily counts of how many times try-on failed in each store, grouped by the kind of problem");
+  });
+
   it("limits shopper data to those anonymous counts", () => {
     expect(text).toContain(
       "Apart from these anonymous daily counts, and the photo try-on data described below for stores that use that feature, we store no data about shoppers.",
@@ -38,7 +42,7 @@ describe("privacy page", () => {
 
   it("has the new service providers sentence", () => {
     expect(text).toContain(
-      "The live try-on camera feed is never sent to any provider. Apart from the anonymous daily visit counts, and the photo try-on data described above for stores that use it, we hold no data about shoppers.",
+      "The live try-on camera feed is never sent to any provider. Apart from the anonymous daily counts, and the photo try-on data described above for stores that use it, we hold no data about shoppers.",
     );
     expect(text).not.toContain("No camera data and no data about individual shoppers is sent");
     expect(text).not.toContain("The only shopper-related data we hold");

@@ -79,7 +79,7 @@ export function describeCameraError(error) {
         ok: false,
         reason: 'permission-denied',
         recoverable: true,
-        message: 'Camera access was blocked. Allow camera permission in your browser, then tap Retry.',
+        message: 'Camera access was blocked. Allow camera permission in your browser, then tap “Try again”.',
       }
     case 'NotFoundError':
     case 'OverconstrainedError':
@@ -87,7 +87,7 @@ export function describeCameraError(error) {
         ok: false,
         reason: 'no-camera',
         recoverable: true,
-        message: 'No usable camera was found. Connect a front-facing camera and tap Retry.',
+        message: 'No usable camera was found. Connect a front-facing camera and tap “Try again”.',
       }
     case 'NotReadableError':
     case 'AbortError':
@@ -95,14 +95,14 @@ export function describeCameraError(error) {
         ok: false,
         reason: 'camera-busy',
         recoverable: true,
-        message: 'Your camera is being used by another app. Close it, then tap Retry.',
+        message: 'Your camera is being used by another app. Close it, then tap “Try again”.',
       }
     default:
       return {
         ok: false,
         reason: 'camera-error',
         recoverable: true,
-        message: 'We could not start your camera. Check your settings and tap Retry.',
+        message: 'We could not start your camera. Check your settings and tap “Try again”.',
       }
   }
 }

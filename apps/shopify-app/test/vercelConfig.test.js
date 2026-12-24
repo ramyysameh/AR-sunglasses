@@ -7,6 +7,9 @@ const config = JSON.parse(
 )
 
 const HASHED_ASSETS = '/tryon/assets/(.*)'
+// Stored under their library version, and pinned to it by checksum in
+// test/tryon/trackerFiles.test.js: new bytes always mean a new path.
+const VERSIONED_TRACKER = '/tryon/tracker/(.*)'
 
 const cacheControlFor = (source) =>
   config.headers
@@ -18,6 +21,10 @@ describe('vercel.json cache tiers', () => {
     expect(cacheControlFor(HASHED_ASSETS)).toBe(
       'public, max-age=31536000, immutable',
     )
+  })
+
+  it('marks the versioned face tracker files immutable', () => {
+    expect(cacheControlFor(VERSIONED_TRACKER)).toBe('public, max-age=31536000, immutable')
   })
 
   it('gives the stable-named models a bounded, revalidating ttl', () => {
@@ -42,7 +49,8 @@ describe('vercel.json cache tiers', () => {
 
   it('never marks a non-content-addressed path immutable', () => {
     // The invariant that makes the whole scheme safe. Only Vite-hashed
-    // filenames change when their bytes change; marking a stable name
+    // filenames and the versioned tracker folder change when their bytes
+    // change; marking a stable name
     // immutable would serve a stale model or decoder for a year after a
     // re-export -- the same stale-asset defect the cache-buster existed to
     // prevent, inverted.
@@ -50,7 +58,7 @@ describe('vercel.json cache tiers', () => {
       const value =
         rule.headers.find((header) => header.key === 'Cache-Control')?.value ?? ''
       if (value.includes('immutable')) {
-        expect(rule.source).toBe(HASHED_ASSETS)
+        expect([HASHED_ASSETS, VERSIONED_TRACKER]).toContain(rule.source)
       }
     }
   })

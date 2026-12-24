@@ -47,6 +47,7 @@ describe('purgeShopData and AI generations', () => {
       { shop: 'other.myshopify.com', day: '2026-12-23', source: 'chatgpt' },
     ]
     const catalogRows = [{ shop: SHOP, productId: 'p1' }, { shop: 'other.myshopify.com', productId: 'p2' }]
+    const failureRows = [{ shop: SHOP }, { shop: 'other.myshopify.com' }]
     const settingRows = [{ shop: SHOP }, { shop: 'other.myshopify.com' }]
     const prisma = {
       modelAsset: table([{ shop: SHOP, storageRef: 'a.glb' }]),
@@ -60,6 +61,7 @@ describe('purgeShopData and AI generations', () => {
       mcpGrant: table([]),
       mcpAuthCode: table([]),
       tryonPageVisit: table(visitRows),
+      tryonFailure: table(failureRows),
       tryonCatalogItem: table(catalogRows),
       shopSetting: table(settingRows),
       engraveDesign: table([]),
@@ -72,6 +74,7 @@ describe('purgeShopData and AI generations', () => {
     expect(result.generations).toBe(2)
     expect(generationRows).toHaveLength(1)
     expect(generationRows[0].shop).toBe('other.myshopify.com')
+    expect(failureRows).toEqual([{ shop: 'other.myshopify.com' }])
     // Photo try-on counters (salted IP hashes) go too; other shops' stay.
     expect(result.photoTryons).toBe(1)
     expect(photoRows.map((r) => r.shop)).toEqual(['other.myshopify.com'])
@@ -97,6 +100,7 @@ describe('purgeShopData and AI generations', () => {
       mcpGrant: table([]),
       mcpAuthCode: table([]),
       tryonPageVisit: table([]),
+      tryonFailure: table([]),
       tryonCatalogItem: table([]),
       shopSetting: table([]),
       freeModelClaim: table(claimRows),
@@ -124,7 +128,7 @@ describe('purgeShopData and engraving designs', () => {
     const prisma = {
       modelAsset: empty(), productMapping: empty(), session: empty(), shopSubscription: empty(),
       modelGeneration: empty(), photoTryon: empty(), photoTryonOff: empty(), openAiUsage: empty(),
-      mcpGrant: empty(), mcpAuthCode: empty(), tryonPageVisit: empty(), tryonCatalogItem: empty(),
+      mcpGrant: empty(), mcpAuthCode: empty(), tryonPageVisit: empty(), tryonFailure: empty(), tryonCatalogItem: empty(),
       shopSetting: empty(), engraveTemplate: empty(),
       engraveDesign: {
         ...designTable,
@@ -155,7 +159,7 @@ describe('purgeShopData and engraving templates', () => {
     const prisma = {
       modelAsset: empty(), productMapping: empty(), session: empty(), shopSubscription: empty(),
       modelGeneration: empty(), photoTryon: empty(), photoTryonOff: empty(), openAiUsage: empty(),
-      mcpGrant: empty(), mcpAuthCode: empty(), tryonPageVisit: empty(), tryonCatalogItem: empty(),
+      mcpGrant: empty(), mcpAuthCode: empty(), tryonPageVisit: empty(), tryonFailure: empty(), tryonCatalogItem: empty(),
       shopSetting: empty(), engraveDesign: empty(),
       engraveTemplate: {
         ...templateTable,
