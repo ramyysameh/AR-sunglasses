@@ -130,4 +130,23 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     await flush()
     expect(stubs.trackers[0].dispose).toHaveBeenCalled()
   })
+
+  it('reports a refused config at once, without waiting for the face tracker', async () => {
+    const camera = deferred()
+    const skuKey = deferred()
+    const provider = providerWithCamera(camera)
+    const outcome = provider.init({}, { video: element(), canvas: element(), defaultSkuKey: skuKey.promise })
+      .then(() => 'started', (error) => error.message)
+    camera.resolve()
+    await flush()
+    skuKey.reject(new Error('no try-on here'))
+
+    // The tracker (~7 MB) has still not arrived.
+    expect(await Promise.race([outcome, flush().then(() => 'still waiting')])).toBe('no try-on here')
+
+    // When it does, nobody holds it any more, so it must release itself.
+    stubs.trackers[0].release()
+    await flush()
+    expect(stubs.trackers[0].dispose).toHaveBeenCalledTimes(1)
+  })
 })
