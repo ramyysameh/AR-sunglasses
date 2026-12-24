@@ -70,6 +70,10 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     this._setLoading('Starting camera...')
     try {
       await this._startCamera()
+      this._setLoading('Loading face tracker...')
+      // If the glasses cannot be had, say so now rather than after the tracker
+      // download. A config still pending does not hold the tracker up.
+      this.faceTracker = await Promise.race([trackerReady, skuKeyReady.then(() => trackerReady)])
     } catch (error) {
       // destroy() cannot reach a tracker it was never handed, so release this
       // one here -- it holds a WebGL context -- once it finishes loading.
@@ -77,8 +81,6 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
       throw error
     }
 
-    this._setLoading('Loading face tracker...')
-    this.faceTracker = await trackerReady
     this.landmarkProcessor = new LandmarkProcessor()
 
     this._setLoading('Bringing your look to life…')

@@ -5,6 +5,7 @@ import { defaultGlassesKey, registerRuntimeGlassesConfig } from './src/config/ar
 import { toEngineModelConfig } from './src/tryon/fitMetadataAdapter.js'
 import { buildRegisterModelUrl } from './src/tryon/registerModelUrl.js'
 import { applyPreviewLayout } from './src/tryon/previewLayout.js'
+import { fetchTryonConfig } from './src/tryon/tryonConfigRequest.js'
 
 const video = document.getElementById('camera-feed')
 const canvas = document.getElementById('overlay-canvas')
@@ -28,23 +29,11 @@ let tryOnEngine = null
 const REMOTE_SKU_KEY = '__remote__'
 
 /**
- * Thrown when the app answers 402 for this shop. It rejects the SKU key the
- * provider awaits, which ends the session and releases the camera; main()
- * then shows this message, with no retry (retrying cannot change the answer).
- */
-class StoreUnavailableError extends Error {
-  constructor() {
-    super('Try-on isn’t available for this store right now.')
-    this.name = 'StoreUnavailableError'
-    this.recoverable = false
-  }
-}
-
-/**
  * Fetches this shop+product's fit metadata and model URL from the Shopify app
  * backend and adapts it into the engine's model-config shape. Returns the SKU
- * key to load, or null if the remote config is unavailable/params are absent —
- * callers must fall back to the existing default SKU behavior in that case.
+ * key to load, or null if the page names no product -- only then may callers
+ * use the default SKU. Throws a TryonConfigError when a named product's config
+ * cannot be had, so its page never shows somebody else's glasses.
  * @returns {Promise<string | null>}
  */
 async function resolveRemoteSkuKey() {
@@ -52,41 +41,13 @@ async function resolveRemoteSkuKey() {
     return null
   }
 
-  try {
-    const srcParam = src ? `&src=${encodeURIComponent(src)}` : ''
-    const ptParam = previewToken ? `&pt=${encodeURIComponent(previewToken)}` : ''
-    const response = await fetch(`/api/tryon-config?shop=${encodeURIComponent(shop)}&productId=${encodeURIComponent(productId)}${srcParam}${ptParam}`)
-    if (response.status === 402) {
-      // The store has no plan (or is past its grace period). Falling back to
-      // the default frame here put this app's own glasses on the shopper's face
-      // on someone else's product page; say try-on is unavailable instead.
-      throw new StoreUnavailableError()
-    }
-    if (!response.ok) {
-      throw new Error(`tryon-config request failed with status ${response.status}`)
-    }
-
-    const { fitMetadata, modelUrl, sizeMultiplier } = await response.json()
-
-    const isValidPayload = Boolean(modelUrl) &&
-      fitMetadata &&
-      typeof fitMetadata === 'object' &&
-      Number.isFinite(fitMetadata.frameWidthMeters) &&
-      fitMetadata.bridgeAnchor &&
-      fitMetadata.leftHinge &&
-      fitMetadata.rightHinge
-
-    if (!isValidPayload) {
-      throw new Error('invalid tryon-config payload')
-    }
-
-    const engineModelConfig = toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier })
-    return registerRuntimeGlassesConfig(REMOTE_SKU_KEY, engineModelConfig)
-  } catch (error) {
-    if (error instanceof StoreUnavailableError) throw error
-    console.warn('Falling back to default frame — could not load remote try-on config:', error)
-    return null
-  }
+  const srcParam = src ? `&src=${encodeURIComponent(src)}` : ''
+  const ptParam = previewToken ? `&pt=${encodeURIComponent(previewToken)}` : ''
+  const { fitMetadata, modelUrl, sizeMultiplier } = await fetchTryonConfig(
+    `/api/tryon-config?shop=${encodeURIComponent(shop)}&productId=${encodeURIComponent(productId)}${srcParam}${ptParam}`,
+  )
+  const engineModelConfig = toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier })
+  return registerRuntimeGlassesConfig(REMOTE_SKU_KEY, engineModelConfig)
 }
 
 /**
@@ -215,12 +176,17 @@ async function resolveSkuKey() {
 }
 
 async function startEngine() {
+  const skuKey = resolveSkuKey()
+  // The provider awaits this and reports a failure. A refusal can land before
+  // the provider's code has even loaded; that must not count as unhandled.
+  skuKey.catch(() => {})
+
   const runtimeConfig = getTryOnRuntimeConfig({
     provider,
     // Unresolved on purpose: /api/tryon-config takes 1-4 s, and only the
     // glasses download needs its answer. The provider starts the camera and
     // face tracker meanwhile -- see MediaPipeThreeProvider.init.
-    defaultSkuKey: resolveSkuKey(),
+    defaultSkuKey: skuKey,
     video,
     canvas,
     loadingEl,
