@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Everything network- or GPU-bound is stubbed; what is under test is only the
 // ORDER in which MediaPipeThreeProvider.init starts things.
-const stubs = vi.hoisted(() => ({ trackers: [], fetchModelBytes: null, loads: [] }))
+const stubs = vi.hoisted(() => ({ trackers: [], fetchModelBytes: null, loads: [], shown: Promise.resolve() }))
+
+vi.mock('../../src/support/whenShown.js', () => ({ whenShown: () => stubs.shown }))
 
 vi.mock('../../src/tracking/FaceTracker.js', () => ({
   FaceTracker: class {
@@ -66,6 +68,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 beforeEach(() => {
   stubs.trackers.length = 0
   stubs.loads.length = 0
+  stubs.shown = Promise.resolve()
   stubs.fetchModelBytes.mockClear()
   vi.stubGlobal('window', { location: { search: '' }, addEventListener: vi.fn() })
 })
@@ -102,6 +105,40 @@ describe('MediaPipeThreeProvider.init ordering', () => {
 
     expect(stubs.loads).toEqual([{ url, key: '__order_test__', bytes: { bytesFor: url } }])
     expect(provider.currentSkuKey).toBe('__order_test__')
+  })
+
+  it('downloads everything but leaves the camera alone until the shopper opens the try-on', async () => {
+    const camera = deferred()
+    const opened = deferred()
+    stubs.shown = opened.promise
+    const provider = providerWithCamera(camera)
+
+    const ready = provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
+    await flush()
+    expect(stubs.trackers[0].init).toHaveBeenCalled()
+    expect(stubs.fetchModelBytes).toHaveBeenCalled()
+    stubs.trackers[0].release()
+    await flush()
+    expect(provider._startCamera).not.toHaveBeenCalled()
+
+    opened.resolve()
+    await flush()
+    expect(provider._startCamera).toHaveBeenCalledTimes(1)
+    camera.resolve()
+    await ready
+  })
+
+  it('never asks for the camera when the glasses already failed to load', async () => {
+    const opened = deferred()
+    stubs.shown = opened.promise
+    const provider = providerWithCamera(deferred())
+    stubs.fetchModelBytes.mockRejectedValueOnce(new Error('no glasses'))
+
+    await expect(provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' }))
+      .rejects.toThrow('no glasses')
+    opened.resolve()
+    await flush()
+    expect(provider._startCamera).not.toHaveBeenCalled()
   })
 
   it('still accepts a plain SKU key', async () => {

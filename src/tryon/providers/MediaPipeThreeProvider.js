@@ -12,6 +12,7 @@ import { LocalFaceScanner } from '../../fit/LocalFaceScanner.js'
 import { getGlassesConfig, getGlassesModelUrl } from '../../config/arConfig.js'
 import { TryOnEventEmitter } from '../TryOnEventEmitter.js'
 import { CameraError, describeCameraError } from '../../support/capabilities.js'
+import { whenShown } from '../../support/whenShown.js'
 
 function stopStream(stream) {
   stream?.getTracks?.().forEach((track) => track.stop())
@@ -72,6 +73,11 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
 
     this._setLoading('Starting camera...')
     try {
+      // The downloads above run while the try-on is still closed on the product
+      // page; the camera waits until the shopper opens it. Glasses that already
+      // failed to load end it here, without a pointless camera prompt.
+      const shown = whenShown()
+      await Promise.race([shown, glassesReady.then(() => shown)])
       await this._startCamera()
       this._setLoading('Loading face tracker...')
       // If the glasses cannot be had, say so now rather than after the tracker
