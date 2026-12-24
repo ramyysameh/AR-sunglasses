@@ -17,6 +17,10 @@ const h = vi.hoisted(() => ({
   released: [],
   normalised: [],
   renders: [],
+  portraits: [],
+  portraitFits: true,
+  traced: [],
+  placed: [],
   inFlight: 0,
   peak: 0,
   renderErrors: {},
@@ -101,14 +105,24 @@ vi.mock('../app/engraveLineArt.server.js', () => ({
     if (h.bitmapError) throw h.bitmapError
     return Buffer.from(`bitmap:${png}`)
   },
-  traceToPaths: async () => ({ d: 'M0 0L1 0L1 1Z', viewBox: [0, 0, 10, 10] }),
+  portraitBitmap: async (png, area) => {
+    if (h.bitmapError) throw h.bitmapError
+    h.portraits.push(area)
+    return h.portraitFits ? Buffer.from(`portrait:${png}`) : null
+  },
+  traceToPaths: async (bitmap) => {
+    h.traced.push(String(bitmap))
+    return { d: 'M0 0L1 0L1 1Z', viewBox: [0, 0, 10, 10] }
+  },
 }))
 vi.mock('../app/engraveFace.server.js', () => ({
   layoutRim: async ({ rimText }) => {
     if (h.rimError) throw h.rimError
     return { d: `rim:${rimText}`, photoRadiusMm: 5 }
   },
+  portraitArea: ({ template, rim }) => (template.shape === 'circle' ? { inner: 1, openBelow: 1, rim: rim?.d } : null),
   buildFaceArt: async ({ face, traced }) => {
+    if (face.kind === 'photo') h.placed.push(traced?.fillsCircle)
     if (h.faceErrors[face.kind]) throw h.faceErrors[face.kind]
     if (face.kind === 'blank') return { designPaths: [], designD: '', layout: {} }
     if (face.kind === 'photo' && !traced) throw new Error('photo face built without traced art')
@@ -240,6 +254,10 @@ beforeEach(() => {
     released: [],
     normalised: [],
     renders: [],
+    portraits: [],
+    portraitFits: true,
+    traced: [],
+    placed: [],
     inFlight: 0,
     peak: 0,
     renderErrors: {},
@@ -539,6 +557,27 @@ describe('POST /api/engrave step=preview: photo designs', () => {
     expect(h.usage.map((u) => u.ref)).toEqual(['engrave:att-1'])
     expect(h.released).toEqual(['att-2'])
     expect(h.saved).toBe(null)
+  })
+
+  it('lays a portrait out to fill a round piece, around its rim text, and fits a logo whole', async () => {
+    const front = { ...PHOTO_PERSON, rimText: 'Mum' }
+    await post({ front, back: { ...PHOTO_LOGO } }, { photos: { frontPhoto: JPEG, backPhoto: JPEG } })
+    expect(h.portraits).toEqual([{ inner: 1, openBelow: 1, rim: 'rim:Mum' }])
+    expect(h.traced.map((t) => t.split(':')[0]).sort()).toEqual(['bitmap', 'portrait'])
+    expect(h.placed).toEqual([true, false])
+  })
+
+  it('fits a portrait whole when it cannot fill the circle, and on pieces that are not round', async () => {
+    h.portraitFits = false
+    await post({ front: PHOTO_PERSON }, { photos: { frontPhoto: JPEG } })
+    expect(h.placed).toEqual([false])
+    h.portraitFits = true
+    h.portraits = []
+    h.template = { ...h.template, shape: 'bar' }
+    await post({ front: PHOTO_PERSON }, { photos: { frontPhoto: JPEG } })
+    expect(h.portraits).toEqual([])
+    expect(h.placed).toEqual([false, false])
+    expect(h.traced.every((t) => t.startsWith('bitmap:'))).toBe(true)
   })
 
   it('a refused photo cannot launder the other side: repeated tries stay counted', async () => {

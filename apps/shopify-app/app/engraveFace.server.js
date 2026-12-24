@@ -422,8 +422,23 @@ export async function layoutRim({ template, rimText, rimStyle }) {
   }
 }
 
+/**
+ * Where a portrait may go on a round piece, for portraitBitmap: circle radius
+ * = 1, y down from its centre. Under rim text at the top the head stays in the
+ * photo circle, but the body runs down to the edge of the piece below the
+ * lowest rim ink. Null on other shapes. `rim`: layoutRim's result, if any.
+ */
+export function portraitArea({ template, rim }) {
+  const g = geometry(template)
+  if (!g.round) return null
+  if (rim?.position !== 'top') return { inner: 1, openBelow: 1 }
+  const lowest = pathPoints(rim.d).reduce((m, [, y]) => Math.max(m, y), -Infinity)
+  return { inner: rim.photoRadiusMm / g.r, openBelow: (lowest + RIM_PHOTO_GAP_MM - g.cy) / g.r }
+}
+
 // Fit the traced art, centred on its square bitmap, so its drawn outline just
-// meets the circle of radius `radius` (round) or the area rectangle. Returns
+// meets the circle of radius `radius` (round) or the area rectangle. Art made
+// for the whole circle (`fillsCircle`) is placed by its bitmap instead. Returns
 // place(k): the art at k times that fit (k ≤ 1), so it can be shrunk cheaply.
 function fitArt(g, traced, radius) {
   const vb = traced.viewBox
@@ -440,6 +455,7 @@ function fitArt(g, traced, radius) {
     fx = Math.max(fx, Math.abs(x - vcx))
     fy = Math.max(fy, Math.abs(y - vcy))
   }
+  if (traced.fillsCircle) far = Math.max(far, vb[2] / 2)
   const s = g.round ? radius / far : Math.min(g.aw / 2 / fx, g.ah / 2 / fy)
   if (!Number.isFinite(s) || s <= 0) throw tagged('EMPTY_LINE_ART', 'traced art has no extent')
   const oriented = orientForNonzero(traced.d)
@@ -482,7 +498,8 @@ async function photoArt(g, template, face, traced) {
   if (rimText) {
     const rim = await layoutRim({ template, rimText, rimStyle: face.rimStyle })
     rimPaths = rim.paths
-    photoRadiusMm = rim.photoRadiusMm
+    // A portrait laid out around the rim text (portraitArea) uses the whole circle.
+    if (!(traced.fillsCircle && rim.position === 'top')) photoRadiusMm = rim.photoRadiusMm
     rimBaselineMm = rim.baselineMm
   }
   const art = clearOfHole(template, g, fitArt(g, traced, photoRadiusMm), photoRadiusMm)

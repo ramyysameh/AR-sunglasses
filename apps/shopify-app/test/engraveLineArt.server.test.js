@@ -5,6 +5,7 @@ import {
   normalisePhoto,
   LINE_ART_PROMPTS,
   renderLineArt,
+  portraitBitmap,
   toBitmap,
   traceToPaths,
 } from '../app/engraveLineArt.server.js'
@@ -46,6 +47,62 @@ describe('toBitmap', () => {
     const values = new Set(data)
     expect([...values].every((v) => v === 0 || v === 255)).toBe(true)
     expect(values.has(0)).toBe(true)
+  })
+})
+
+// A bust: a round head on wide shoulders that run off the bottom of the image.
+const bust = ({ width = 600, head = '<circle cx="300" cy="170" r="110"/>' } = {}) =>
+  sharp(
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="600"><rect width="100%" height="100%" fill="#fff"/>${head}<rect y="380" width="${width}" height="220"/></svg>`,
+    ),
+  ).png().toBuffer()
+
+// Ink pixels as [x, y] with the inscribed circle's radius as 1, y down from its centre.
+const inkPoints = async (png) => {
+  const { data, info } = await sharp(png).greyscale().raw().toBuffer({ resolveWithObject: true })
+  expect(info.width).toBe(info.height)
+  const r = info.width / 2
+  const out = []
+  for (let i = 0; i < info.width * info.height; i++) {
+    if (data[i * info.channels] < 128) out.push([((i % info.width) + 0.5 - r) / r, (Math.floor(i / info.width) + 0.5 - r) / r])
+  }
+  return out
+}
+
+describe('portraitBitmap', () => {
+  it('fills the circle: head whole near the top, shoulders cut by the circle', async () => {
+    const pts = await inkPoints(await portraitBitmap(await bust(), { inner: 1, openBelow: 1 }))
+    expect(Math.max(...pts.map(([x, y]) => Math.hypot(x, y)).filter((d) => d > 0.9), 0)).toBeLessThanOrEqual(1)
+    const ys = pts.map(([, y]) => y)
+    const top = ys.reduce((m, y) => Math.min(m, y), 1)
+    expect(top).toBeGreaterThan(-1)
+    expect(top).toBeLessThan(-0.9)
+    expect(ys.reduce((m, y) => Math.max(m, y), -1)).toBeGreaterThan(0.98)
+    // The head is not cut: it is still as wide as it is tall (220 x 220 in the drawing).
+    const gap = pts.filter(([, y]) => y < 0.2)
+    const w = gap.reduce((m, [x]) => Math.max(m, x), -1) - gap.reduce((m, [x]) => Math.min(m, x), 1)
+    const h = gap.reduce((m, [, y]) => Math.max(m, y), -1) - top
+    expect(w / h).toBeCloseTo(1, 1)
+  })
+
+  it('keeps the head under rim text while the body still reaches the edge', async () => {
+    const area = { inner: 0.68, openBelow: -0.4 }
+    const pts = await inkPoints(await portraitBitmap(await bust(), area))
+    for (const [x, y] of pts) {
+      if (y < area.openBelow) expect(Math.hypot(x, y)).toBeLessThanOrEqual(area.inner)
+    }
+    expect(pts.some(([x, y]) => y > 0 && Math.hypot(x, y) > 0.95)).toBe(true)
+  })
+
+  it('returns null when the heads fit at no useful size', async () => {
+    const heads = '<rect width="2400" height="300" y="20"/>'
+    expect(await portraitBitmap(await bust({ width: 2400, head: heads }), { inner: 1, openBelow: 1 })).toBeNull()
+  })
+
+  it('tags a blank drawing EMPTY_LINE_ART', async () => {
+    const white = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#fff' } }).png().toBuffer()
+    await expect(portraitBitmap(white, { inner: 1, openBelow: 1 })).rejects.toMatchObject({ code: 'EMPTY_LINE_ART' })
   })
 })
 
@@ -111,6 +168,12 @@ describe('renderLineArt', () => {
     const never = vi.fn()
     await expect(renderLineArt({ photo: fx('tiny.png'), kind: 'person', onUsage: never })).rejects.toBeTruthy()
     expect(never).not.toHaveBeenCalled()
+  })
+
+  it('asks for bold solid portraits, never hatching (the client engraves them ~25 mm wide)', () => {
+    expect(LINE_ART_PROMPTS.person).toMatch(/solid black/)
+    expect(LINE_ART_PROMPTS.person).toMatch(/Never use hatching/)
+    expect(LINE_ART_PROMPTS.person).toMatch(/likeness must stay faithful/)
   })
 
   it('has distinct prompts and rejects an unknown kind', async () => {

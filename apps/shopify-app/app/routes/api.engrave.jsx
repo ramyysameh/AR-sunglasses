@@ -8,8 +8,8 @@ import { recordOpenAiUsage } from '../openAiUsage.server'
 import { tagged } from '../errors.server'
 import { engraveEnabled, reserveEngraveAttempt, releaseEngraveAttempts } from '../engraveGate.server'
 import { FONT_STYLE_KEYS } from '../engraveText.server'
-import { normalisePhoto, renderLineArt, toBitmap, traceToPaths } from '../engraveLineArt.server'
-import { buildFaceArt, faceSvg, layoutRim } from '../engraveFace.server'
+import { normalisePhoto, portraitBitmap, renderLineArt, toBitmap, traceToPaths } from '../engraveLineArt.server'
+import { buildFaceArt, faceSvg, layoutRim, portraitArea } from '../engraveFace.server'
 import { svgToPdf, twoFacePdf } from '../engraveFiles.server'
 import { renderCloseUp, renderOnModel } from '../engravePreview.server'
 import { pickVariant } from '../engraveVariant.server'
@@ -403,9 +403,10 @@ async function previewStep({ request, form, shop }) {
     for (const side of SIDES) {
       if (faces[side].kind !== 'photo') art[side] = await buildFaceArt({ template, face: faces[side] })
     }
+    const rims = {}
     for (const side of photoSides) {
       const { rimText, rimStyle } = faces[side]
-      if (rimText) await layoutRim({ template, rimText, rimStyle })
+      if (rimText) rims[side] = await layoutRim({ template, rimText, rimStyle })
     }
     const [normalised, modelPhoto, closeupPhoto] = await Promise.all([
       Promise.all(photoSides.map((side) => normalisePhoto(photos[side].bytes))),
@@ -437,7 +438,11 @@ async function previewStep({ request, form, shop }) {
             }
           },
         })
-        return { png, traced: await traceToPaths(await toBitmap(png)) }
+        // A portrait fills a round piece; anything else is fitted whole.
+        const area = faces[side].photoKind === 'person' ? portraitArea({ template, rim: rims[side] }) : null
+        const portrait = area && (await portraitBitmap(png, area))
+        const traced = await traceToPaths(portrait ?? (await toBitmap(png)))
+        return { png, traced: { ...traced, fillsCircle: Boolean(portrait) } }
       }),
     )
     const failed = settled.find((r) => r.status === 'rejected')

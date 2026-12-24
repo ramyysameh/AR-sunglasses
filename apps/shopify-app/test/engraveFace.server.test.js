@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import sharp from 'sharp'
-import { buildFaceArt, faceSvg, layoutRim, mapPath, orientForNonzero, pathPoints } from '../app/engraveFace.server.js'
+import { buildFaceArt, faceSvg, layoutRim, mapPath, orientForNonzero, pathPoints, portraitArea } from '../app/engraveFace.server.js'
 import { toBitmap, traceToPaths } from '../app/engraveLineArt.server.js'
 
 const fx = (name) => readFileSync(new URL(`./fixtures/engrave/${name}`, import.meta.url))
@@ -290,6 +290,43 @@ describe('buildFaceArt', () => {
     // Without a hole the same disc still fills the whole circle.
     const free = await buildFaceArt({ template: circle30({ holeDmm: null }), face: { kind: 'photo', photoKind: 'logo' }, traced: disc })
     expect(maxDist(free.designD, 15, 15)).toBeGreaterThan(12.9)
+  })
+
+  describe('portraits that fill a round piece', () => {
+    // A block across the lower half of the bitmap, touching its inscribed circle.
+    const lower = { d: 'M 10 60 L 90 60 L 80 90 L 20 90 Z', viewBox: [0, 0, 100, 100], fillsCircle: true }
+    const face = (rimText) => ({ kind: 'photo', photoKind: 'person', rimText })
+
+    it('opens the area below the rim text only when the text is at the top', async () => {
+      const top = circle30({ holeDmm: null })
+      const rim = await layoutRim({ template: top, rimText: 'Ahmed 2007' })
+      const area = portraitArea({ template: top, rim })
+      expect(area.inner).toBeCloseTo(rim.photoRadiusMm / 13, 9)
+      const lowest = Math.max(...pathPoints(rim.d).map(([, y]) => y))
+      expect(area.openBelow * 13 + 15).toBeGreaterThan(lowest)
+      expect(area.openBelow).toBeLessThan(0.2)
+      const holed = await layoutRim({ template: circle30(), rimText: 'Ahmed 2007' })
+      expect(portraitArea({ template: circle30(), rim: holed })).toEqual({ inner: 1, openBelow: 1 })
+      expect(portraitArea({ template: top })).toEqual({ inner: 1, openBelow: 1 })
+      expect(portraitArea({ template: bar() })).toBeNull()
+    })
+
+    it('places the bitmap circle on the whole engraving circle, also under rim text at the top', async () => {
+      const template = circle30({ holeDmm: null })
+      for (const rimText of [undefined, 'Ahmed 2007']) {
+        const { designPaths } = await buildFaceArt({ template, face: face(rimText), traced: lower })
+        const xs = pathPoints(designPaths[0]).map(([x]) => x)
+        expect(Math.min(...xs)).toBeCloseTo(15 - 13 * 0.8, 2)
+        expect(Math.max(...xs)).toBeCloseTo(15 + 13 * 0.8, 2)
+      }
+    })
+
+    it('stays in the photo circle when the rim text runs along the bottom', async () => {
+      const template = circle30()
+      const rim = await layoutRim({ template, rimText: 'Ahmed 2007' })
+      const { designPaths } = await buildFaceArt({ template, face: face('Ahmed 2007'), traced: lower })
+      expect(maxDist(designPaths[0], 15, 15)).toBeLessThanOrEqual(rim.photoRadiusMm + 1e-6)
+    })
   })
 
   it('a piece without a hole keeps the rim text on top', async () => {
