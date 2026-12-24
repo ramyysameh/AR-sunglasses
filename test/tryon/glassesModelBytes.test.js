@@ -1,17 +1,20 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { GlassesModelLoader } from '../../src/models/GlassesModelLoader.js'
+
+const fetchModelBytes = vi.hoisted(() => vi.fn())
+vi.mock('../../src/models/modelDownload.js', () => ({ fetchModelBytes }))
+
+const { GlassesModelLoader } = await import('../../src/models/GlassesModelLoader.js')
 
 function loaderWithStubbedGltf() {
   const loader = new GlassesModelLoader()
-  loader.loader = {
-    parseAsync: vi.fn(async () => ({ scene: new THREE.Group() })),
-    loadAsync: vi.fn(async () => ({ scene: new THREE.Group() })),
-  }
+  loader.loader = { parseAsync: vi.fn(async () => ({ scene: new THREE.Group() })) }
   return loader
 }
 
-describe('GlassesModelLoader with already-downloaded bytes', () => {
+beforeEach(() => fetchModelBytes.mockReset())
+
+describe('GlassesModelLoader model bytes', () => {
   it('parses bytes downloaded ahead of time instead of requesting the model again', async () => {
     const loader = loaderWithStubbedGltf()
     const bytes = new ArrayBuffer(8)
@@ -19,23 +22,25 @@ describe('GlassesModelLoader with already-downloaded bytes', () => {
     await loader.load('/models/abc.glb', undefined, { bytes: Promise.resolve(bytes) })
 
     expect(loader.loader.parseAsync).toHaveBeenCalledWith(bytes, '/models/')
-    expect(loader.loader.loadAsync).not.toHaveBeenCalled()
+    expect(fetchModelBytes).not.toHaveBeenCalled()
   })
 
-  it('falls back to its own request when the early download failed', async () => {
-    const loader = loaderWithStubbedGltf()
+  it('passes on a failed early download, which has already been retried', async () => {
+    const failure = new Error('no glasses')
+    const load = loaderWithStubbedGltf().load('/models/abc.glb', undefined, { bytes: Promise.reject(failure) })
 
-    await loader.load('/models/abc.glb', undefined, { bytes: Promise.resolve(null) })
-
-    expect(loader.loader.loadAsync).toHaveBeenCalledWith('/models/abc.glb')
-    expect(loader.loader.parseAsync).not.toHaveBeenCalled()
+    await expect(load).rejects.toBe(failure)
+    expect(fetchModelBytes).not.toHaveBeenCalled()
   })
 
-  it('still requests the model itself when given no bytes', async () => {
+  it('downloads the model itself when given no bytes', async () => {
     const loader = loaderWithStubbedGltf()
+    const bytes = new ArrayBuffer(8)
+    fetchModelBytes.mockResolvedValue(bytes)
 
     await loader.load('/models/abc.glb')
 
-    expect(loader.loader.loadAsync).toHaveBeenCalledWith('/models/abc.glb')
+    expect(fetchModelBytes).toHaveBeenCalledWith('/models/abc.glb')
+    expect(loader.loader.parseAsync).toHaveBeenCalledWith(bytes, '/models/')
   })
 })
