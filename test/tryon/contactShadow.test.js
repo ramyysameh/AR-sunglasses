@@ -89,6 +89,14 @@ describe('isLensMesh', () => {
     expect(isLensMesh(lens)).toBe(true)
     expect(isLensMesh(frame)).toBe(false)
   })
+
+  it('goes by what the model loader decided, not the name', () => {
+    const { frame, lens } = glasses()
+    frame.userData.isLens = true
+    lens.userData.isLens = false
+    expect(isLensMesh(frame)).toBe(true)
+    expect(isLensMesh(lens)).toBe(false)
+  })
 })
 
 describe('ContactShadow', () => {
