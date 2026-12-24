@@ -37,4 +37,39 @@ describe('LocalFaceScanner', () => {
     expect(second.quality).toBeGreaterThan(first.quality)
     expect(second.quality).toBeLessThan(1)
   })
+
+  describe('on a face that is never straight-on', () => {
+    // 30 fps of the same held pose, until ready or `ms` have passed.
+    function hold(yawDeg, ms) {
+      let time = 0
+      const scanner = new LocalFaceScanner({ now: () => time })
+      let state = scanner.getState()
+      for (; time <= ms && !state.isReady; time += 33) state = scanner.update(frontPose(yawDeg))
+      return { state, time }
+    }
+
+    it.each([12, -21, 30])('still shows the glasses at %i degrees, after waiting for a front view', (yaw) => {
+      const { state, time } = hold(yaw, 5000)
+      expect(state.isReady).toBe(true)
+      expect(time).toBeGreaterThan(1000)
+      expect(time).toBeLessThan(2000)
+    })
+
+    it('does not keep a turned face\'s width, which reads too narrow', () => {
+      expect(hold(20, 5000).state.profile.faceWidth).toBeNull()
+    })
+
+    it('does not start on a face close to profile', () => {
+      expect(hold(45, 5000).state.isReady).toBe(false)
+    })
+
+    it('restarts the wait when the face was lost', () => {
+      let time = 0
+      const scanner = new LocalFaceScanner({ now: () => time })
+      for (; time < 1000; time += 33) scanner.update(frontPose(15))
+      scanner.reset()
+      time += 5000
+      expect(scanner.update(frontPose(15)).isReady).toBe(false)
+    })
+  })
 })
