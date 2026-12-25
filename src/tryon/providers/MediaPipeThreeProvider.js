@@ -12,7 +12,7 @@ import { LocalFaceScanner } from '../../fit/LocalFaceScanner.js'
 import { getGlassesConfig, getGlassesModelUrl } from '../../config/arConfig.js'
 import { TryOnEventEmitter } from '../TryOnEventEmitter.js'
 import { CameraError, describeCameraError } from '../../support/capabilities.js'
-import { TryOnError } from '../../support/tryOnError.js'
+import { TryOnError, graphicsError } from '../../support/tryOnError.js'
 import { watchCamera } from '../../support/watchCamera.js'
 import { whenShown } from '../../support/whenShown.js'
 import { whenVisible } from '../../support/whenVisible.js'
@@ -199,7 +199,11 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
       onScanStateChange: (scanState) => this._updateScanMessage(scanState),
       ...(localFaceScanner ? { localFaceScanner } : {}),
     })
-    await this.renderLoop.init()
+    try {
+      await this.renderLoop.init()
+    } catch (error) {
+      throw graphicsError(error)
+    }
     stopIfAbandoned()
 
     // Sized for a stand-in picture until the camera's own size is known.
