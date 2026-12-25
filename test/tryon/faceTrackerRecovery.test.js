@@ -16,6 +16,7 @@ vi.mock('@mediapipe/tasks-vision', () => ({
 }))
 
 const { FaceTracker } = await import('../../src/tracking/FaceTracker.js')
+const { TryOnError } = await import('../../src/support/tryOnError.js')
 
 function face() {
   return {
@@ -43,6 +44,25 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+describe('FaceTracker when it cannot start', () => {
+  it('says so in words for a shopper, and lets them try again', async () => {
+    const raw = new Error('INTERNAL: Service "kGpuService" was not provided')
+    mp.fail = () => raw
+    await expect(start()).rejects.toMatchObject({
+      name: 'TryOnError',
+      message: expect.stringContaining('Close other tabs and apps'),
+      recoverable: true,
+      cause: raw,
+    })
+  })
+
+  it('still names the connection when its files did not arrive', async () => {
+    const offline = new TryOnError('tracker-download', 'Check your internet connection.')
+    const tracker = new FaceTracker({ files: { load: async () => { throw offline } } })
+    await expect(tracker.init()).rejects.toBe(offline)
+  })
 })
 
 describe('FaceTracker when the browser takes its graphics away', () => {

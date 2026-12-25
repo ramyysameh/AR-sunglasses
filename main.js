@@ -7,6 +7,7 @@ import { buildRegisterModelUrl } from './src/tryon/registerModelUrl.js'
 import { applyPreviewLayout } from './src/tryon/previewLayout.js'
 import { fetchTryonConfig } from './src/tryon/tryonConfigRequest.js'
 import { createFailureReporter } from './src/support/failureReport.js'
+import { toShopperError } from './src/support/tryOnError.js'
 
 const video = document.getElementById('camera-feed')
 const canvas = document.getElementById('overlay-canvas')
@@ -210,10 +211,10 @@ async function startEngine() {
 }
 
 /** Tells the shopper what went wrong, with "Try again" where that can help. */
-async function showFailure(error) {
-  console.error('AR try-on failed:', error)
-  reportFailure(error?.reason)
-  const recoverable = Boolean(error?.recoverable)
+async function showFailure(cause) {
+  console.error('AR try-on failed:', cause)
+  const { message, reason, recoverable } = toShopperError(cause)
+  reportFailure(reason)
   // Tear down a partial session before a retry, unless only the camera failed
   // (the provider has released that already).
   if (!recoverable || !tryOnEngine?.canResume) {
@@ -221,7 +222,7 @@ async function showFailure(error) {
     tryOnEngine = null
   }
 
-  setLoading(error?.message ?? 'Couldn’t start the try-on.', {
+  setLoading(message, {
     isError: true,
     onRetry: recoverable
       ? () => {

@@ -2,7 +2,7 @@
  * MediaPipe FaceLandmarker wrapper that returns the raw per-frame result for the AR pipeline.
  */
 import { FaceLandmarker } from '@mediapipe/tasks-vision'
-import { TryOnError } from '../support/tryOnError.js'
+import { TryOnError, graphicsError } from '../support/tryOnError.js'
 import { whenVisible } from '../support/whenVisible.js'
 import { trackerFiles } from './trackerFiles.js'
 
@@ -117,7 +117,12 @@ export class FaceTracker {
   }
 
   async init() {
-    this.faceLandmarker = await this._createLandmarker('GPU')
+    try {
+      this.faceLandmarker = await this._createLandmarker('GPU')
+    } catch (error) {
+      // Files that did not arrive have a message of their own.
+      throw error instanceof TryOnError ? error : graphicsError(error)
+    }
     return this
   }
 

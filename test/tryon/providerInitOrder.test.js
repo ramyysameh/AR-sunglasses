@@ -145,6 +145,21 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     await ready
   })
 
+  it('tells the shopper in plain words when the 3D graphics cannot start', async () => {
+    const raw = new Error('Error creating WebGL context.')
+    stubs.onLoopInit = () => { throw raw }
+    const camera = deferred()
+    camera.resolve()
+    const ready = providerWithCamera(camera).init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
+    stubs.trackers[0].release()
+    await expect(ready).rejects.toMatchObject({
+      name: 'TryOnError',
+      message: expect.stringContaining('Close other tabs and apps'),
+      recoverable: true,
+      cause: raw,
+    })
+  })
+
   it('lets go of everything it prepared when the camera is refused after opening', async () => {
     const camera = deferred()
     const provider = providerWithCamera(camera)
