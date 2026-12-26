@@ -1,0 +1,54 @@
+# Try-on events in Shopify Analytics (FROM app_events). Sent by
+# app/appEvents.server.js, whose names must match these exactly. A released
+# name cannot be changed or removed freely.
+[[extensions]]
+type = "analytics_app_events"
+handle = "tryon-app-events"
+
+[[extensions.events]]
+name = "ar-try-on-2.tryon_opened"
+kind = "custom"
+label = "Try-on opened"
+category = "Merchandising"
+
+[extensions.events.dimensions.product_id]
+label = "Product ID"
+type = "string"
+
+[[extensions.events]]
+name = "ar-try-on-2.tryon_added_to_cart"
+kind = "custom"
+label = "Added to cart after try-on"
+category = "Merchandising"
+
+[extensions.events.dimensions.product_id]
+label = "Product ID"
+type = "string"
+
+[[extensions.events]]
+name = "ar-try-on-2.tryon_purchased"
+kind = "custom"
+label = "Purchased after try-on"
+category = "Merchandising"
+
+[extensions.events.dimensions.product_id]
+label = "Product ID"
+type = "string"
+
+[[extensions.metrics]]
+handle = "tryons_opened"
+label = "Try-ons opened"
+aggregation = "count"
+source = { event = "ar-try-on-2.tryon_opened" }
+
+[[extensions.metrics]]
+handle = "tryon_carts"
+label = "Added to cart after try-on"
+aggregation = "count"
+source = { event = "ar-try-on-2.tryon_added_to_cart" }
+
+[[extensions.metrics]]
+handle = "tryon_purchases"
+label = "Purchases after try-on"
+aggregation = "count"
+source = { event = "ar-try-on-2.tryon_purchased" }

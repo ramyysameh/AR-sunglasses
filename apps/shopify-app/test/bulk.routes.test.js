@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const SHOP = 'bulk-route.myshopify.com'
-const h = vi.hoisted(() => ({ enabled: true, bulk: {}, advance: vi.fn(), list: vi.fn(), unauth: vi.fn() }))
+const h = vi.hoisted(() => ({ enabled: true, bulk: {}, advance: vi.fn(), list: vi.fn(), unauth: vi.fn(), cleanup: vi.fn() }))
 vi.mock('../app/db.server.js', () => ({ default: {} }))
 vi.mock('../app/shopify.server.js', () => ({
   authenticate: { admin: async () => ({ session: { shop: 'bulk-route.myshopify.com' }, admin: 'ADMIN' }) },
@@ -17,9 +17,11 @@ vi.mock('../app/bulkCreate.server.js', () => {
   return { MAX_BATCH: 500, ...Object.fromEntries(names.map((n) => [n, (...a) => h.bulk[n](...a)])) }
 })
 
+vi.mock('../app/tryonAnalytics.server.js', () => ({ cleanupVisitorDays: (...a) => h.cleanup(...a) }))
+
 const api = await import('../app/routes/api.bulk.jsx')
 const hook = await import('../app/routes/webhooks.openai.jsx')
-const cron = await import('../app/routes/api.cron.bulk-resume.jsx')
+const cron = await import('../app/routes/api.cron.daily.jsx')
 
 const post = (fields) => {
   const body = new FormData()
@@ -34,6 +36,7 @@ beforeEach(() => {
   h.advance.mockReset().mockResolvedValue({ status: 'ready', shop: SHOP })
   h.list.mockReset().mockResolvedValue([])
   h.unauth.mockReset().mockResolvedValue({ admin: 'OFFLINE' })
+  h.cleanup.mockReset().mockResolvedValue(3)
   process.env.CRON_SECRET = 'sekret'
 })
 afterEach(() => { delete process.env.CRON_SECRET })
@@ -87,11 +90,17 @@ describe('a finished model starts the next bulk product', () => {
   })
 })
 
-describe('daily resume cron', () => {
+describe('daily cron', () => {
   const call = (auth) => cron.loader({ request: new Request('https://x/c', { headers: auth ? { authorization: auth } : {} }) })
   it('needs the cron secret', async () => {
     expect((await call()).status).toBe(401)
     expect(h.bulk.resumeAllBulk).not.toHaveBeenCalled()
+    expect((await call('Bearer sekret')).status).toBe(200)
+    expect(h.bulk.resumeAllBulk).toHaveBeenCalled()
+    expect(h.cleanup).toHaveBeenCalled()
+  })
+  it('resumes batches even when the visitor cleanup fails', async () => {
+    h.cleanup.mockRejectedValue(new Error('db'))
     expect((await call('Bearer sekret')).status).toBe(200)
     expect(h.bulk.resumeAllBulk).toHaveBeenCalled()
   })

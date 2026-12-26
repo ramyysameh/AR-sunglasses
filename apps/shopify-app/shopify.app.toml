@@ -67,12 +67,17 @@ uri = "/webhooks/shop/redact"
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 scopes = "write_products,write_metaobjects,write_metaobject_definitions"
+# Asked for only when a merchant switches try-on analytics on (Analytics page):
+# they connect the web pixel in extensions/tryon-pixel. Optional, so merchants
+# who don't use it are never asked to approve anything again.
+optional_scopes = [ "write_pixels", "read_customer_events" ]
 
 [network_access]
 # Required by Shopify for apps with a theme app extension (deploys are rejected
 # from 2026-12-08 without it). Lists every server the storefront code contacts:
 # tryon_core.liquid iframes /tryon/ and /photo-tryon/ and fetches
-# /api/tryon-installed, all on the app origin. Requests made *inside* those
+# /api/tryon-installed and /api/tryon-available, and the web pixel
+# (extensions/tryon-pixel) posts to /api/tryon-events, all on the app origin. Requests made *inside* those
 # iframes (S3 models, MediaPipe) run under the iframe's own document, not the
 # storefront's, so they don't belong here. Add any new storefront origin here.
 allowed_sources = [ "https://ar-sunglasses-tryon.vercel.app" ]

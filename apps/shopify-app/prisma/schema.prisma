@@ -318,6 +318,8 @@ model ShopSetting {
   analyticsSince      DateTime?
   // Send try-on opens to the Google tag already on the merchant's storefront.
   googleEvents        Boolean   @default(false)
+  // The store id Shopify's App Events API wants; saved when analytics is switched on.
+  shopGid             String?
   updatedAt           DateTime  @updatedAt
 }
 
@@ -363,6 +365,7 @@ model TryonVisitorDay {
   boughtAt DateTime?
 
   @@unique([shop, day, visitor])
+  @@index([shop, visitor])
   @@index([day])
 }
 

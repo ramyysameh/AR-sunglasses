@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto'
 import prisma from '../db.server.js'
 import { unauthenticated } from '../shopify.server.js'
 import { resumeAllBulk } from '../bulkCreate.server.js'
+import { cleanupVisitorDays } from '../tryonAnalytics.server.js'
 
 // Same bundling note as api.cron.catalog-sync.jsx: read statically by
 // @vercel/react-router, gives the sweep a 60 s function limit.
@@ -21,6 +22,11 @@ export const loader = async ({ request }) => {
   if (!secret) return Response.json({ error: 'CRON_SECRET is not configured' }, { status: 500 })
   if (!authorised(request, secret)) return Response.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const summary = await resumeAllBulk(prisma, { getAdmin: (shop) => unauthenticated.admin(shop) })
-  return Response.json(summary)
+  // Two separate jobs: one failing must not stop the other.
+  const visitorRowsDeleted = await cleanupVisitorDays(prisma).catch((error) => {
+    console.error('daily cron: visitor cleanup failed', error)
+    return null
+  })
+  const bulk = await resumeAllBulk(prisma, { getAdmin: (shop) => unauthenticated.admin(shop) })
+  return Response.json({ visitorRowsDeleted, bulk })
 }

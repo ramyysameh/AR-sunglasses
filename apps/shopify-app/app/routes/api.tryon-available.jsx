@@ -1,5 +1,6 @@
 import db from '../db.server'
 import { getShopSubscription, isServable, hasFreeAccess } from '../billing.server'
+import { storefrontFlags } from '../analyticsSettings.server'
 
 // Public endpoint: the storefront button script asks it whether this shop may
 // show try-on at all, and removes its buttons when the answer is no. Without
@@ -42,7 +43,8 @@ export const loader = async ({ request }) => {
   }
 
   return Response.json(
-    { available },
+    // `analytics` / `google`: what the merchant switched on; absent when off.
+    { available, ...(available ? await storefrontFlags(db, shop) : {}) },
     {
       headers: {
         ...CORS,

@@ -3,7 +3,7 @@
   "crons": [
     { "path": "/api/cron/catalog-sync", "schedule": "17 3 * * *" },
     { "path": "/api/cron/engrave-cleanup", "schedule": "41 2 * * *" },
-    { "path": "/api/cron/bulk-resume", "schedule": "7 0 * * *" }
+    { "path": "/api/cron/daily", "schedule": "7 0 * * *" }
   ],
   "headers": [
     {

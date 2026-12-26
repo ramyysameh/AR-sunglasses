@@ -1,8 +1,9 @@
 -- Bulk model creation and try-on analytics.
--- Additive only: two new tables and two new columns with defaults.
+-- Additive only: two new tables and three new columns.
 ALTER TABLE "ShopSetting"
     ADD COLUMN "analyticsSince" TIMESTAMP(3),
-    ADD COLUMN "googleEvents" BOOLEAN NOT NULL DEFAULT false;
+    ADD COLUMN "googleEvents" BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN "shopGid" TEXT;
 
 CREATE TABLE "BulkItem" (
     "id" TEXT NOT NULL,
@@ -44,3 +45,5 @@ CREATE TABLE "TryonVisitorDay" (
 CREATE UNIQUE INDEX "TryonVisitorDay_shop_day_visitor_key" ON "TryonVisitorDay"("shop", "day", "visitor");
 
 CREATE INDEX "TryonVisitorDay_day_idx" ON "TryonVisitorDay"("day");
+
+CREATE INDEX "TryonVisitorDay_shop_visitor_idx" ON "TryonVisitorDay"("shop", "visitor");
