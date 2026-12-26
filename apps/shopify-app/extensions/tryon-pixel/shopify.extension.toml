@@ -5,6 +5,7 @@ type = "web_pixel_extension"
 name = "tryon-pixel"
 handle = "tryon-pixel"
 runtime_context = "strict"
+uid = "6376a34a-2d30-e848-7f65-13d76440e2cbf4a21b5d"
 
 # Shopify runs the pixel only for visitors whose consent allows analytics.
 [customer_privacy]

@@ -4,6 +4,7 @@
 [[extensions]]
 type = "analytics_app_events"
 handle = "tryon-app-events"
+uid = "918982c6-2245-ed27-ca2d-b1e995130032b07f47e1"
 
 [[extensions.events]]
 name = "ar-try-on-2.tryon_opened"
