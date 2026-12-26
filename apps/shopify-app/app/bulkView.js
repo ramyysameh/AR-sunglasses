@@ -62,6 +62,15 @@ export function etaMessage(count, { perDay, perWeek }) {
   return `Up to ${perDay} models are started a day and ${perWeek} a week, so this takes about ${Math.ceil(count / perWeek)} weeks.`
 }
 
+/** The notice that stays on the page when the plan has no room for some products. */
+export function overPlanNotice({ queued, overPlan }) {
+  if (!overPlan) return null
+  const left = queued > 0
+    ? `${overPlan} ${plural(overPlan, 'product was', 'products were')} left out: your plan does not have enough AI models left.`
+    : 'Nothing was added: your plan does not have enough AI models left.'
+  return `${left} Finished models you have not saved count too, so save or discard those on the Models page, or move to a bigger plan.`
+}
+
 export function startSummary({ queued, alreadyQueued, overPlan }) {
   return [
     queued > 0 ? `${queued} ${plural(queued, 'product', 'products')} added to the batch.` : 'Nothing was added.',
