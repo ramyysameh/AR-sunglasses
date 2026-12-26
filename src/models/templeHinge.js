@@ -28,7 +28,8 @@
  */
 
 import * as THREE from 'three'
-import { splitAtPlane } from './templeSplit.js'
+import { cloneArmMaterial, isSeeThroughArm } from './seeThroughArm.js'
+import { splitAtPlane, splitTriangles } from './templeSplit.js'
 
 const TEMPLE_NAME = /temple|hinge/i
 
@@ -85,6 +86,25 @@ export function selectArms(candidates, bounds) {
 }
 
 /**
+ * True for a part that runs back from the front on one side of the head,
+ * even if it then curves in to the centre line.
+ *
+ * A goggle strap does: it goes all the way round the back, so its nearest point
+ * to the centre is AT the centre and selectArms, which asks for every vertex to
+ * be out at the side, turned it down. That left the logo printed on it as the
+ * only "arm" -- it was lifted over the face while the strap stayed inside the
+ * head. Asked only of parts NAMED as arms; half of a frame front can look like this.
+ */
+function isStrap(c, bounds) {
+  const frontZ = bounds.maxZ - (bounds.maxZ - bounds.minZ) * FRONT_SLAB_RATIO
+  const across = Math.min(-c.minX, c.maxX)
+  return c.zBack < frontZ && across < bounds.halfWidth * STRAP_OVERLAP_RATIO
+}
+
+/** How far past the centre line a strap's end may reach, as a fraction of the half-width. */
+const STRAP_OVERLAP_RATIO = 0.05
+
+/**
  * The parts riding on arms that were picked by NAME: logos, tip inlays, cores.
  *
  * Create-with-AI is told to emit every logo as its own `Logo_N` mesh, so the
@@ -104,6 +124,61 @@ export function selectMountedParts(candidates, named, bounds) {
     // One mesh holding both sides' logos cannot ride on either arm.
     c.minX * c.maxX > 0 &&
     c.zFront <= hingeZ)
+}
+
+/** How many of a badge's corners are asked what they lie on. */
+const BADGE_SAMPLES = 9
+
+/**
+ * How clear of the arm a badge must be to belong to the front: this fraction of
+ * the frame's half-width (~1.5 mm), and this many times its distance to the front.
+ *
+ * Measured on 298 live models: a badge lies 0.3 mm off whatever it is printed
+ * on, and the ones that belong to a side piece were all 4.3 mm or more from the
+ * arm. Anything in between is hinge hardware touching both, and rides as before.
+ */
+const BADGE_CLEAR_RATIO = 0.02
+const BADGE_CLEAR_FACTOR = 4
+
+/**
+ * True when a part found beside the arm is really printed on the FRONT: a badge
+ * on a leather side piece, which reaches back past the hinge next to the arm.
+ * Swung out with the arm it left the leather and hung in the air.
+ *
+ * Settled by whether most of it is clear of the arm. Models whose front ends ahead of
+ * the badge, nearly all of them, skip the search.
+ */
+function sitsOnFront(part, arms, fronts, bounds) {
+  const near = fronts.filter((c) => c.zBack < part.zFront)
+  if (!near.length || !part.points) return false
+  const armTriangles = arms.flatMap(trianglesOf)
+  const frontTriangles = near.flatMap(trianglesOf)
+  let onFront = 0
+  for (let k = 0; k < BADGE_SAMPLES; k += 1) {
+    const p = part.points[Math.floor((k * (part.points.length - 1)) / (BADGE_SAMPLES - 1))]
+    const toArm = distanceTo(armTriangles, p)
+    if (toArm < bounds.halfWidth * BADGE_CLEAR_RATIO) continue
+    if (distanceTo(frontTriangles, p) * BADGE_CLEAR_FACTOR < toArm) onFront += 1
+  }
+  return onFront > BADGE_SAMPLES / 2
+}
+
+/** Distance from a point to the nearest of a list of triangles. */
+function distanceTo(triangles, p) {
+  const triangle = new THREE.Triangle()
+  const closest = new THREE.Vector3()
+  let best = Infinity
+  for (let i = 0; i + 2 < triangles.length; i += 3) {
+    const a = triangles[i], b = triangles[i + 1], c = triangles[i + 2]
+    // Most triangles are ruled out by depth or height alone.
+    if (Math.min(a.z, b.z, c.z) - p.z > best || p.z - Math.max(a.z, b.z, c.z) > best) continue
+    if (Math.min(a.y, b.y, c.y) - p.y > best || p.y - Math.max(a.y, b.y, c.y) > best) continue
+    triangle.set(a, b, c).closestPointToPoint(p, closest)
+    // A triangle with no area can answer NaN, which must not become the best.
+    const distance = closest.distanceTo(p)
+    if (distance < best) best = distance
+  }
+  return best
 }
 
 /**
@@ -208,54 +283,115 @@ export const MAX_CURL_RAD = 0.7
 
 export const TEMPLE_CUT_RATIO = 0.66
 
+/** Slices along the arm that findHook looks at. */
+const HOOK_SLICES = 48
+
+/** Clear space between an arm and the hook under it, as a fraction of the arm's length. */
+const HOOK_GAP_RATIO = 0.05
+
+/**
+ * How far back along the arm a hook's tip must start. A second bar that begins
+ * nearer the hinge than this is part of the arm, not a hook coming back.
+ */
+const HOOK_MIN_START_RATIO = 0.3
+
+/**
+ * Finds the part of an ear hook that has turned round and runs FORWARD again
+ * under its own arm, as the wire on a cable temple does.
+ *
+ * On a face that stretch is behind the ear. The ear cut is a flat plane, though,
+ * and the hook comes back through it, so its tip was lifted with the arm and
+ * drawn on the cheek with nothing joining the two.
+ *
+ * Seen in slices across the arm: where a slice holds the arm, then clear space,
+ * then something below, the lower thing is the hook.
+ *
+ * @param {THREE.Vector3[]} triangles the arm's corners, three per triangle
+ * @param {number} hingeZ
+ * @param {number} zBack
+ * @returns {((y:number, z:number) => boolean)|null} whether a point is on the hook
+ */
+export function findHook(triangles, hingeZ, zBack) {
+  const length = hingeZ - zBack
+  if (!triangles.length || !(length > 0)) return null
+  const step = length / HOOK_SLICES
+  const sliceAt = (z) => Math.min(HOOK_SLICES - 1, Math.max(0, Math.floor((hingeZ - z) / step)))
+  const slices = Array.from({ length: HOOK_SLICES }, () => [])
+
+  for (let i = 0; i + 2 < triangles.length; i += 3) {
+    const corners = [triangles[i], triangles[i + 1], triangles[i + 2]]
+    const from = sliceAt(Math.max(corners[0].z, corners[1].z, corners[2].z))
+    const to = sliceAt(Math.min(corners[0].z, corners[1].z, corners[2].z))
+    for (let s = from; s <= to; s += 1) {
+      const front = hingeZ - s * step
+      const range = heightWithin(corners, front - step, front)
+      if (range) slices[s].push(range)
+    }
+  }
+
+  const floors = slices.map((ranges) => widestGap(ranges, length * HOOK_GAP_RATIO))
+  const start = floors.findIndex((floor) => floor !== null)
+  if (start < HOOK_SLICES * HOOK_MIN_START_RATIO) return null
+  return (y, z) => {
+    const floor = floors[sliceAt(z)]
+    return floor !== null && y < floor
+  }
+}
+
+/** Lowest and highest point of a triangle between two depths, or null if it misses them. */
+function heightWithin(corners, zMin, zMax) {
+  let low = Infinity, high = -Infinity
+  const add = (y) => {
+    if (y < low) low = y
+    if (y > high) high = y
+  }
+  for (let k = 0; k < 3; k += 1) {
+    const a = corners[k], b = corners[(k + 1) % 3]
+    if (a.z >= zMin && a.z <= zMax) add(a.y)
+    for (const z of [zMin, zMax]) {
+      if ((a.z - z) * (b.z - z) < 0) add(a.y + (b.y - a.y) * ((z - a.z) / (b.z - a.z)))
+    }
+  }
+  return low <= high ? [low, high] : null
+}
+
+/** Middle of the widest clear space between height ranges, or null if none is wider than `min`. */
+function widestGap(ranges, min) {
+  ranges.sort((a, b) => a[0] - b[0])
+  let top = -Infinity, widest = min, middle = null
+  for (const [low, high] of ranges) {
+    if (low - top > widest && top > -Infinity) {
+      widest = low - top
+      middle = (low + top) / 2
+    }
+    if (high > top) top = high
+  }
+  return middle
+}
+
 /**
  * Reparents each arm under a pivot at its own hinge so it can be rotated rigidly.
  *
  * `attach` rather than `add`: it preserves each mesh's world transform, so
  * grouping changes nothing until an angle is applied.
  *
- * @returns {Array<{side:number, group:THREE.Group, samples:Array}>} one entry per arm
+ * @returns {Array<{side:number, group:THREE.Group, meshes:Array, hooks:Array}>} one entry per arm
  */
 export function buildHinges(glassesRoot) {
   if (!glassesRoot?.traverse) return []
   glassesRoot.updateMatrixWorld?.(true)
 
   const toRoot = new THREE.Matrix4().copy(glassesRoot.matrixWorld).invert()
-  const local = new THREE.Matrix4()
-  const v = new THREE.Vector3()
-
   const candidates = []
   const bounds = { minZ: Infinity, maxZ: -Infinity, halfWidth: 0 }
 
   glassesRoot.traverse((object) => {
-    const attribute = object.geometry?.attributes?.position
-    if (!object.isMesh || !attribute) return
-    local.copy(toRoot).multiply(object.matrixWorld)
-
-    let zFront = -Infinity, zBack = Infinity, maxAbsX = 0, minAbsX = Infinity, sumX = 0
-    let minX = Infinity, maxX = -Infinity
-    const points = []
-    for (let i = 0; i < attribute.count; i += 1) {
-      v.fromBufferAttribute(attribute, i).applyMatrix4(local)
-      if (v.z > zFront) zFront = v.z
-      if (v.z < zBack) zBack = v.z
-      const absX = Math.abs(v.x)
-      if (absX > maxAbsX) maxAbsX = absX
-      if (absX < minAbsX) minAbsX = absX
-      if (v.x < minX) minX = v.x
-      if (v.x > maxX) maxX = v.x
-      sumX += v.x
-      points.push(v.clone())
-    }
-    if (zBack < bounds.minZ) bounds.minZ = zBack
-    if (zFront > bounds.maxZ) bounds.maxZ = zFront
-    if (maxAbsX > bounds.halfWidth) bounds.halfWidth = maxAbsX
-
-    candidates.push({
-      mesh: object, points, zFront, zBack, minAbsX, minX, maxX,
-      meanX: sumX / attribute.count,
-      named: isTempleMesh(object),
-    })
+    if (!object.isMesh || !object.geometry?.attributes?.position) return
+    const c = measurePart(object, toRoot)
+    if (c.zBack < bounds.minZ) bounds.minZ = c.zBack
+    if (c.zFront > bounds.maxZ) bounds.maxZ = c.zFront
+    bounds.halfWidth = Math.max(bounds.halfWidth, c.maxX, -c.minX)
+    candidates.push(c)
   })
 
   if (!candidates.length) return []
@@ -265,14 +401,21 @@ export function buildHinges(glassesRoot) {
   // specks at the front and no arms at all.
   const named = candidates.filter((c) => c.named)
   const geometric = selectArms(candidates, bounds)
-  const arms = named.some((c) => geometric.includes(c))
-    ? named.concat(selectMountedParts(candidates, named, bounds))
+  const mounted = selectMountedParts(candidates, named, bounds)
+  const fronts = candidates.filter((c) => !c.named && !mounted.includes(c))
+  const picked = named.some((c) => geometric.includes(c) || isStrap(c, bounds))
+    ? named.concat(mounted.filter((c) => !sitsOnFront(c, named, fronts, bounds)))
     : geometric
-  if (!arms.length) return []
+  if (!picked.length) return []
+
+  // Both arms in one mesh hang from both hinges, so they have to come apart.
+  // Given whole to one side, the other arm swung about the wrong hinge.
+  const arms = picked.flatMap((c) =>
+    c.minX * c.maxX < 0 && c.minAbsX > bounds.halfWidth * ARM_LATERAL_MIN_RATIO ? splitSides(c, toRoot) : [c])
 
   const hinges = []
   for (const side of [-1, 1]) {
-    const mine = arms.filter((c) => Math.sign(c.meanX) === side)
+    let mine = arms.filter((c) => Math.sign(c.meanX) === side)
     if (!mine.length) continue
 
     // The hinge is the frontmost point of the arm cluster.
@@ -304,6 +447,18 @@ export function buildHinges(glassesRoot) {
     // depth (2-9 mm) behind its joint, where nothing downstream could find it.
     const cutLocalZ = cutZ - hingeZ
 
+    // Taken off before the cut, so that everything measured there is the arm.
+    const hooks = []
+    const onHook = findHook(mine.flatMap(trianglesOf), hingeZ, zBack)
+    if (onHook) {
+      mine = mine.filter((c) => {
+        const { hook, rest } = splitHook(c.mesh, toRoot, onHook)
+        if (hook) hooks.push(hook)
+        c.mesh = rest
+        return Boolean(rest)
+      })
+    }
+
     const frontMeshes = []
     const rearMeshes = []
     for (const c of mine) {
@@ -326,13 +481,15 @@ export function buildHinges(glassesRoot) {
     curl.name = `templeCurl${side < 0 ? 'Left' : 'Right'}`
     group.add(curl)
     curl.position.set(joint.x, joint.y, cutLocalZ)
-    for (const mesh of rearMeshes) curl.attach(mesh)
+    for (const mesh of [...rearMeshes, ...hooks]) curl.attach(mesh)
 
     hinges.push({
       side,
       group,
       curl,
       meshes: [...frontMeshes, ...rearMeshes],
+      // Never lifted over the face, so kept out of `meshes`; see findHook.
+      hooks,
       frontMeshes,
       rearMeshes,
       hingeLocal: { x: hx / n, y: hy / n, z: hingeZ },
@@ -352,6 +509,74 @@ export function buildHinges(glassesRoot) {
   }
 
   return hinges
+}
+
+/** Where one part sits, in the frame's own space. */
+function measurePart(mesh, toRoot) {
+  const attribute = mesh.geometry.attributes.position
+  const local = new THREE.Matrix4().multiplyMatrices(toRoot, mesh.matrixWorld)
+  let zFront = -Infinity, zBack = Infinity, minAbsX = Infinity, sumX = 0
+  let minX = Infinity, maxX = -Infinity
+  const points = []
+  for (let i = 0; i < attribute.count; i += 1) {
+    const p = new THREE.Vector3().fromBufferAttribute(attribute, i).applyMatrix4(local)
+    if (p.z > zFront) zFront = p.z
+    if (p.z < zBack) zBack = p.z
+    if (Math.abs(p.x) < minAbsX) minAbsX = Math.abs(p.x)
+    if (p.x < minX) minX = p.x
+    if (p.x > maxX) maxX = p.x
+    sumX += p.x
+    points.push(p)
+  }
+  return {
+    mesh, points, zFront, zBack, minAbsX, minX, maxX,
+    meanX: sumX / attribute.count,
+    named: isTempleMesh(mesh),
+  }
+}
+
+/** A part's corners, three per triangle, whether or not its mesh is indexed. */
+function trianglesOf({ mesh, points }) {
+  const index = mesh.geometry.index
+  return index ? Array.from(index.array, (i) => points[i]) : points
+}
+
+/** One piece of a mesh, standing exactly where the whole one stood. */
+function pieceOf(mesh, geometry, suffix) {
+  const part = new THREE.Mesh(geometry, mesh.material)
+  part.name = `${mesh.name}__${suffix}`
+  part.userData.isLens = mesh.userData.isLens
+  part.applyMatrix4(mesh.matrix)
+  part.castShadow = mesh.castShadow
+  part.receiveShadow = mesh.receiveShadow
+  part.renderOrder = mesh.renderOrder
+  mesh.parent.add(part)
+  part.updateMatrixWorld(true)
+  return part
+}
+
+/** Replaces a mesh holding both arms with one mesh per side. */
+function splitSides(c, toRoot) {
+  const e = new THREE.Matrix4().multiplyMatrices(toRoot, c.mesh.matrixWorld).elements
+  const { yes, no } = splitTriangles(c.mesh.geometry, (x, y, z) => e[0] * x + e[4] * y + e[8] * z + e[12] < 0)
+  const sides = [pieceOf(c.mesh, yes, 'left'), pieceOf(c.mesh, no, 'right')]
+  c.mesh.parent.remove(c.mesh)
+  return sides.map((mesh) => measurePart(mesh, toRoot))
+}
+
+/** Takes the hook off one arm mesh; either half is null when there is nothing in it. */
+function splitHook(mesh, toRoot, onHook) {
+  const local = new THREE.Matrix4().multiplyMatrices(toRoot, mesh.matrixWorld)
+  const p = new THREE.Vector3()
+  const { yes, no } = splitTriangles(mesh.geometry, (x, y, z) => {
+    p.set(x, y, z).applyMatrix4(local)
+    return onHook(p.y, p.z)
+  })
+  if (!yes.attributes.position.count) return { hook: null, rest: mesh }
+  if (!no.attributes.position.count) return { hook: mesh, rest: null }
+  const made = { hook: pieceOf(mesh, yes, 'hook'), rest: pieceOf(mesh, no, 'arm') }
+  mesh.parent.remove(mesh)
+  return made
 }
 
 /**
@@ -471,20 +696,8 @@ function splitArm(mesh, group, cutLocalZ) {
   if (!front) return { front: null, rear: mesh }
 
   const pieces = splitAtPlane(geometry, distance)
-  const parent = mesh.parent
-  const made = { front: null, rear: null }
-  for (const side of ['front', 'rear']) {
-    const part = new THREE.Mesh(pieces[side], mesh.material)
-    part.name = `${mesh.name}__${side}`
-    part.userData.isLens = mesh.userData.isLens
-    part.applyMatrix4(mesh.matrix)
-    part.castShadow = mesh.castShadow
-    part.receiveShadow = mesh.receiveShadow
-    part.renderOrder = mesh.renderOrder
-    parent.add(part)
-    made[side] = part
-  }
-  parent.remove(mesh)
+  const made = { front: pieceOf(mesh, pieces.front, 'front'), rear: pieceOf(mesh, pieces.rear, 'rear') }
+  mesh.parent.remove(mesh)
   return made
 }
 
@@ -572,6 +785,13 @@ export function applyOffset(hinges, offsetLocal) {
 export const TEMPLE_ON_TOP_ORDER = -2
 
 /**
+ * Added for the see-through parts of an arm, so they draw after its solid ones
+ * and a wire core shows inside its crystal shell. Less than one whole step, or
+ * the lifted shell would land on the occluder's own number.
+ */
+export const SEE_THROUGH_ORDER_STEP = 0.5
+
+/**
  * Draws the arm nearest the camera in front of the occluder, cut at the ear.
  *
  * A real temple is NEVER hidden by the face in front of the ear -- it lies
@@ -600,16 +820,13 @@ export const TEMPLE_ON_TOP_ORDER = -2
  *   (TEMPLE_BEHIND_EAR_KEEP_M behind the cut), facing forward
  */
 export function applyNearArmClip(hinges, nearSide, earPlane, behindPlane, endPlane = null) {
+  const behindEar = endPlane ? [behindPlane, endPlane] : [behindPlane]
   for (const hinge of hinges) {
     const near = nearSide !== 0 && hinge.side === nearSide && earPlane
     for (const mesh of hinge.meshes) {
-      // Clone once: the merchant's material may be shared with the frame front,
-      // and clipping it there would cut the lenses in half.
-      if (!mesh.userData.templeClipMaterial) {
-        mesh.material = mesh.material.clone()
-        mesh.userData.templeClipMaterial = true
-      }
-      mesh.renderOrder = near ? TEMPLE_ON_TOP_ORDER : 0
+      ownMaterial(mesh)
+      const step = isSeeThroughArm(mesh.material) ? SEE_THROUGH_ORDER_STEP : 0
+      mesh.renderOrder = (near ? TEMPLE_ON_TOP_ORDER : 0) + step
       setClip(mesh.material, near ? [earPlane] : null)
 
       // The stretch BEHIND the ear plane, drawn normally so the head and ear
@@ -618,17 +835,33 @@ export function applyNearArmClip(hinges, nearSide, earPlane, behindPlane, endPla
       // ended in mid-air with a hard diagonal edge on the cheek.
       const behind = nearArmRemainder(mesh)
       behind.visible = Boolean(near && behindPlane)
-      behind.renderOrder = 0
+      behind.renderOrder = step
       // Cleared, not just hidden. A plane left on an invisible piece is the
       // LAST head pose's, so the first frame that makes the piece visible again
       // without re-clipping draws it cut at where the ear used to be.
       // The END plane stops it short of the curled tip: the occluder is the
       // skull with no outer ear, so the tip hanging down behind the ear was
       // hidden by nothing and drew across the earlobe.
-      const planes = endPlane ? [behindPlane, endPlane] : [behindPlane]
-      setClip(behind.material, behind.visible ? planes : null)
+      setClip(behind.material, behind.visible ? behindEar : null)
+    }
+    // Never lifted. On the near arm it is kept to the same stretch behind the
+    // ear as the rest of the arm; elsewhere the head hides it as it always did.
+    for (const hook of hinge.hooks ?? []) {
+      ownMaterial(hook)
+      hook.renderOrder = isSeeThroughArm(hook.material) ? SEE_THROUGH_ORDER_STEP : 0
+      setClip(hook.material, near && behindPlane ? behindEar : null)
     }
   }
+}
+
+/**
+ * Gives an arm mesh its own material, once: the merchant's may be shared with
+ * the frame front, and clipping it there would cut the lenses in half.
+ */
+function ownMaterial(mesh) {
+  if (mesh.userData.templeClipMaterial) return
+  mesh.material = cloneArmMaterial(mesh.material)
+  mesh.userData.templeClipMaterial = true
 }
 
 /** Adds or removes clipping planes, recompiling only when the count changes. */
@@ -648,7 +881,7 @@ function setClip(material, planes) {
  */
 function nearArmRemainder(mesh) {
   if (mesh.userData.templeBehind) return mesh.userData.templeBehind
-  const behind = new THREE.Mesh(mesh.geometry, mesh.material.clone())
+  const behind = new THREE.Mesh(mesh.geometry, cloneArmMaterial(mesh.material))
   behind.name = `${mesh.name}__behind`
   behind.castShadow = mesh.castShadow
   behind.receiveShadow = mesh.receiveShadow

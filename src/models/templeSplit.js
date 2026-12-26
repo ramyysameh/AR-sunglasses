@@ -131,3 +131,36 @@ export function splitAtPlane(geometry, signedDistance) {
 
   return { front: build('front'), rear: build('rear') }
 }
+
+/**
+ * Sorts a geometry's whole triangles into two, by where each one's centre lies.
+ *
+ * For telling apart pieces that do not touch (the two arms of one mesh, a hook
+ * passing under its own arm), where there is no seam for a clean cut to matter.
+ *
+ * @param {THREE.BufferGeometry} geometry
+ * @param {(x:number, y:number, z:number) => boolean} test in the geometry's own space
+ * @returns {{yes: THREE.BufferGeometry, no: THREE.BufferGeometry}}
+ */
+export function splitTriangles(geometry, test) {
+  const source = geometry.index ? geometry.toNonIndexed() : geometry
+  const p = source.attributes.position
+  const picked = { yes: [], no: [] }
+  for (let i = 0; i + 2 < p.count; i += 3) {
+    const centre = (get) => (p[get](i) + p[get](i + 1) + p[get](i + 2)) / 3
+    picked[test(centre('getX'), centre('getY'), centre('getZ')) ? 'yes' : 'no'].push(i, i + 1, i + 2)
+  }
+  const build = (indices) => {
+    const out = new THREE.BufferGeometry()
+    for (const [name, attribute] of Object.entries(source.attributes)) {
+      const { itemSize } = attribute
+      const array = new attribute.array.constructor(indices.length * itemSize)
+      indices.forEach((from, to) => {
+        for (let c = 0; c < itemSize; c += 1) array[to * itemSize + c] = attribute.array[from * itemSize + c]
+      })
+      out.setAttribute(name, new THREE.BufferAttribute(array, itemSize, attribute.normalized))
+    }
+    return out
+  }
+  return { yes: build(picked.yes), no: build(picked.no) }
+}

@@ -94,7 +94,8 @@ export function applySeeThrough(material, uniforms) {
   if (seen <= 0.01) discard;
   // An opaque material is drawn without blending straight onto the canvas the
   // page composites over the video, premultiplied, so it carries its own fade.
-#ifdef OPAQUE
+  // Glass temple arms are blended premultiplied too (cloneArmMaterial).
+#if defined(OPAQUE) || defined(PREMULTIPLIED_ARM)
   gl_FragColor *= seen;
 #else
   gl_FragColor.a *= seen;
