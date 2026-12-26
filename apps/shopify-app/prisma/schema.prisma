@@ -312,9 +312,58 @@ model TryonCatalogItem {
 
 // Per-store switches that are not billing or try-on config. Deleted by shop/redact.
 model ShopSetting {
-  shop                String   @id
-  listedInAgentSearch Boolean  @default(true)
-  updatedAt           DateTime @updatedAt
+  shop                String    @id
+  listedInAgentSearch Boolean   @default(true)
+  // When the merchant switched try-on analytics on; null = off (nothing counted).
+  analyticsSince      DateTime?
+  // Send try-on opens to the Google tag already on the merchant's storefront.
+  googleEvents        Boolean   @default(false)
+  updatedAt           DateTime  @updatedAt
+}
+
+// One product waiting for, or made by, "Create in bulk" (spec 2026-12-26). The
+// 3D model itself is an ordinary ModelGeneration (generationId); this row is
+// what survives closing the page before that generation exists.
+model BulkItem {
+  id            String    @id @default(uuid())
+  shop          String
+  productId     String
+  productTitle  String
+  productHandle String?
+  imageUrl      String?
+  // waiting | starting | started | failed
+  status        String    @default("waiting")
+  error         String?
+  attempts      Int       @default(0)
+  generationId  String?
+  claimedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([shop, productId])
+  @@index([shop, status, createdAt])
+  @@index([status])
+}
+
+// One visitor on one UTC day of a store with try-on analytics on (spec
+// 2026-12-26). `visitor` is a keyed one-way hash of Shopify's anonymous client
+// id, only ever received from visitors whose consent allows analytics. No IP,
+// name, email, order or amount is stored. Deleted after 90 days and by
+// shop/redact.
+model TryonVisitorDay {
+  id       String    @id @default(uuid())
+  shop     String
+  day      DateTime  @db.Date
+  visitor  String
+  // First time a product page showed the try-on button / try-on was opened.
+  viewedAt DateTime?
+  triedAt  DateTime?
+  // Latest add to cart / purchase of a product that has try-on.
+  cartAt   DateTime?
+  boughtAt DateTime?
+
+  @@unique([shop, day, visitor])
+  @@index([day])
 }
 
 // Resume position for long-running cron sweeps.
