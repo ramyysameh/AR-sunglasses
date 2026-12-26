@@ -39,11 +39,19 @@ async function ask(admin, query, variables) {
     throw error
   }
   if (isDenied(body?.errors)) throw tagged('NO_PERMISSION', 'access denied')
-  if (!body?.data) throw new Error('pixel request failed')
+  if (!body?.data) throw new Error(body?.errors?.[0]?.message ?? 'pixel request failed')
   return body.data
 }
 
-const findPixel = async (admin) => (await ask(admin, APP_PIXEL)).webPixel?.id ?? null
+// A store without our pixel gets an error here, not an empty answer.
+async function findPixel(admin) {
+  try {
+    return (await ask(admin, APP_PIXEL)).webPixel?.id ?? null
+  } catch (error) {
+    if (/no web pixel was found/i.test(error?.message ?? '')) return null
+    throw error
+  }
+}
 
 /** connected | missing (never made, removed, or permission withdrawn) | unknown (Shopify did not answer). */
 export async function pixelState(admin) {
