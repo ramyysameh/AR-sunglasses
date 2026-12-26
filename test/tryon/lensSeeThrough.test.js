@@ -78,7 +78,7 @@ describe('applySeeThrough', () => {
     const material = new THREE.MeshStandardMaterial()
     applySeeThrough(material, { uLensMask: { value: null } })
     const { fragmentShader, uniforms } = compile(material)
-    expect(fragmentShader).toMatch(/#ifdef OPAQUE\s+gl_FragColor \*= seen;\s+#else\s+gl_FragColor\.a \*= seen;/)
+    expect(fragmentShader).toMatch(/#if defined\(OPAQUE\) \|\| defined\(PREMULTIPLIED_ARM\)\s+gl_FragColor \*= seen;\s+#else\s+gl_FragColor\.a \*= seen;/)
     expect(uniforms).toHaveProperty('uLensMask')
   })
 
