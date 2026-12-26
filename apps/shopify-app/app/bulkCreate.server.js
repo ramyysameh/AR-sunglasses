@@ -54,7 +54,8 @@ export const COLLECTION_QUERY = `#graphql
 
 /**
  * One page of products to choose from. `status` is ready, or why the product
- * does not start ticked: has_tryon, in_batch, few_photos.
+ * cannot be ticked: has_tryon, in_batch, in_progress (an unsaved model made
+ * outside the batch, so nobody pays for the same product twice), few_photos.
  */
 export async function readCandidates(prisma, admin, { shop, collectionId = null, cursor = null }) {
   const res = collectionId
@@ -68,11 +69,15 @@ export async function readCandidates(prisma, admin, { shop, collectionId = null,
 
   const nodes = connection.nodes.filter((node) => node.status === 'ACTIVE')
   const ids = nodes.map((node) => node.id)
-  const [mappings, batch] = await Promise.all([
+  const [mappings, batch, unsaved] = await Promise.all([
     prisma.productMapping.findMany({ where: { shop, productId: { in: ids } }, select: { productId: true } }),
     itemsWithState(prisma, shop, { productId: { in: ids } }),
+    prisma.modelGeneration.findMany({
+      where: { shop, productId: { in: ids }, status: { in: ['queued', 'running', 'collecting', 'ready', 'saving'] } },
+    }),
   ])
   const mapped = new Set(mappings.map((row) => row.productId))
+  const inProgress = new Set(unsaved.map((row) => row.productId))
   const inBatch = new Set(batch.filter((entry) => isActive(entry.state)).map((entry) => entry.item.productId))
 
   return {
@@ -81,6 +86,7 @@ export async function readCandidates(prisma, admin, { shop, collectionId = null,
       let status = 'ready'
       if (inBatch.has(node.id)) status = 'in_batch'
       else if (mapped.has(node.id)) status = 'has_tryon'
+      else if (inProgress.has(node.id)) status = 'in_progress'
       else if (images.length < MIN_PHOTOS) status = 'few_photos'
       return { productId: node.id, title: node.title, handle: node.handle, imageUrl: images[0]?.image.thumbnail ?? null, status }
     }),

@@ -451,6 +451,7 @@ export default function AiModelFlow({ initialAllowance, showBalance = true, maxP
           <>
             <s-paragraph>
               Pick products from your store and we&apos;ll build their 3D models from the product photos.
+              For more than {MAX_PRODUCTS} at once, use <s-link href="/app/bulk">Create in bulk</s-link>.
             </s-paragraph>
             <AiProductSource
               picked={picked}

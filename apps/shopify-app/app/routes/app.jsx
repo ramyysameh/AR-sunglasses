@@ -3,6 +3,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider } from "@shopify/shopify-app-react-router/react";
 import { authenticate } from "../shopify.server";
 import { engraveEnabled } from "../engraveGate.server";
+import { aiGenerationEnabled } from "../generations.server";
 
 export const loader = async ({ request }) => {
   // Every installed shop gets the admin. A shop with no subscription runs on
@@ -11,11 +12,11 @@ export const loader = async ({ request }) => {
   const { session } = await authenticate.admin(request);
 
   // eslint-disable-next-line no-undef
-  return { apiKey: process.env.SHOPIFY_API_KEY || "", engrave: engraveEnabled(session?.shop) };
+  return { apiKey: process.env.SHOPIFY_API_KEY || "", engrave: engraveEnabled(session?.shop), bulk: aiGenerationEnabled(session?.shop) };
 };
 
 export default function App() {
-  const { apiKey, engrave } = useLoaderData();
+  const { apiKey, engrave, bulk } = useLoaderData();
 
   // NOTE for the "Choose a plan" control (Workspace, unpaid shops): the pricing
   // page is an admin URL that cannot be embedded in this app's iframe, so it
@@ -32,6 +33,9 @@ export default function App() {
             out of the menu list: the app's name in the sidebar already goes here. */}
         <s-link href="/app" rel="home">Workspace</s-link>
         <s-link href="/app/models">Models</s-link>
+        {/* Only where "Create with AI" is on (AI_GENERATION_SHOPS). */}
+        {bulk && <s-link href="/app/bulk">Create in bulk</s-link>}
+        <s-link href="/app/analytics">Analytics</s-link>
         {/* Custom engraving shops only (ENGRAVE_SHOPS). */}
         {engrave && <s-link href="/app/designs">Custom designs</s-link>}
         <s-link href="/app/tutorial">Tutorial</s-link>

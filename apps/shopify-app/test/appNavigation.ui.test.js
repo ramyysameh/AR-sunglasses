@@ -27,10 +27,11 @@ const { authenticate } = await import('../app/shopify.server.js')
 const billing = await import('../app/billing.server.js')
 
 describe('app navigation', () => {
-  it('keeps Workspace, Models, Tutorial and Help as the only global destinations', () => {
+  it('keeps Workspace, Models, Analytics, Tutorial and Help as the only global destinations', () => {
     const html = renderToStaticMarkup(React.createElement(App))
 
-    expect(html.match(/<s-link /g)).toHaveLength(4)
+    expect(html.match(/<s-link /g)).toHaveLength(5)
+    expect(html).toContain('<s-link href="/app/analytics">Analytics</s-link>')
     // Help was a routed page with no way to reach it.
     expect(html).toContain('<s-link href="/app/additional">Help</s-link>')
     expect(html).toContain('<s-link href="/app" rel="home">Workspace</s-link>')
@@ -49,10 +50,20 @@ describe('app navigation', () => {
     try {
       const html = renderToStaticMarkup(React.createElement(App))
       expect(html).toContain('<s-link href="/app/designs">Custom designs</s-link>')
-      expect(html.match(/<s-link /g)).toHaveLength(5)
+      expect(html.match(/<s-link /g)).toHaveLength(6)
     } finally {
       nav.data = { apiKey: 'test-key', pricingUrl: null }
     }
+  })
+
+  it('adds Create in bulk only where AI models are on', () => {
+    nav.data = { apiKey: 'test-key', bulk: true }
+    try {
+      expect(renderToStaticMarkup(React.createElement(App))).toContain('<s-link href="/app/bulk">Create in bulk</s-link>')
+    } finally {
+      nav.data = { apiKey: 'test-key', pricingUrl: null }
+    }
+    expect(renderToStaticMarkup(React.createElement(App))).not.toContain('/app/bulk')
   })
 
   it('app loader reports custom engraving off for a shop without it', async () => {

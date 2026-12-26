@@ -287,6 +287,15 @@ describe('readCandidates', () => {
     expect(page.products[0].imageUrl).toBe('t0')
   })
 
+  it('does not offer a product whose model is already being made on the Models page', async () => {
+    prisma.productMapping = { findMany: async () => [] }
+    await prisma.modelGeneration.create({ data: { shop: SHOP, status: 'ready', photoSetId: 'p', productId: gid(1) } })
+    await prisma.modelGeneration.create({ data: { shop: SHOP, status: 'discarded', photoSetId: 'q', productId: gid(2) } })
+    await prisma.modelGeneration.create({ data: { shop: 'other.myshopify.com', status: 'ready', photoSetId: 'r', productId: gid(2) } })
+    const a = adminWith({ products: { nodes: [node(1), node(2)], pageInfo: { hasNextPage: false } } })
+    expect((await readCandidates(prisma, a, { shop: SHOP })).products.map((p) => p.status)).toEqual(['in_progress', 'ready'])
+  })
+
   it('reads one collection and leaves out products that are not active', async () => {
     prisma.productMapping = { findMany: async () => [] }
     const a = adminWith({ collection: { products: { nodes: [node(1), node(2, { status: 'DRAFT' })], pageInfo: { hasNextPage: false } } } })
