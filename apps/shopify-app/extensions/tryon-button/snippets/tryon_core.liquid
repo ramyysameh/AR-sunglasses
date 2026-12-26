@@ -151,6 +151,10 @@
   {% elsif tryon_enabled %}
     data-ar-tryon-installed-url="{{ app_origin }}/api/tryon-installed?shop={{ shop.permanent_domain | url_encode }}&productId={{ product_gid | url_encode }}"
   {% endif %}
+  {% if tryon_enabled %}
+    data-ar-tryon-product="{{ product.id }}"
+    data-ar-tryon-product-title="{{ product.title | escape }}"
+  {% endif %}
   {% unless request.design_mode %}
     data-ar-tryon-available-url="{{ app_origin }}/api/tryon-available?shop={{ shop.permanent_domain | url_encode }}"
   {% endunless %}
@@ -283,6 +287,49 @@
       window.__arTryonWired = true
       const nativeCommands = 'command' in HTMLButtonElement.prototype
       let laterVariantSync = () => {}
+
+      // Try-on analytics. Both parts are off unless the merchant switched them
+      // on in the app; window.__arTryonFlags (set below, once the app has
+      // answered) says which. kind is 'shown' or 'opened'.
+      //   analytics: tell our web pixel, which Shopify only runs for visitors
+      //              whose consent allows analytics.
+      //   google:    tell the store's own Google tag, after asking Shopify's
+      //              Customer Privacy API. No answer means no event.
+      const sendToGoogle = (root) => {
+        const send = () => {
+          const privacy = window.Shopify.customerPrivacy
+          if (!privacy || typeof privacy.analyticsProcessingAllowed !== 'function' || !privacy.analyticsProcessingAllowed()) return
+          const details = { product_id: root.dataset.arTryonProduct, product_name: root.dataset.arTryonProductTitle }
+          if (typeof window.gtag === 'function') window.gtag('event', 'ar_tryon_open', details)
+          else if (Array.isArray(window.dataLayer)) window.dataLayer.push({ event: 'ar_tryon_open', ...details })
+        }
+        if (!window.Shopify) return
+        if (window.Shopify.customerPrivacy) send()
+        else if (typeof window.Shopify.loadFeatures === 'function') {
+          window.Shopify.loadFeatures([{ name: 'consent-tracking-api', version: '1.0' }], (error) => {
+            try { if (!error) send() } catch (e) { /* never let this break the product page */ }
+          })
+        }
+      }
+      const track = (root, kind) => {
+        if (!root || !root.dataset.arTryonProduct || !window.__arTryonFlags) return
+        window.__arTryonFlags.then((flags) => {
+          if (flags.google && kind === 'opened') {
+            try { sendToGoogle(root) } catch (e) { /* the pixel below still runs */ }
+          }
+          if (flags.analytics && window.Shopify && window.Shopify.analytics) {
+            window.Shopify.analytics.publish('ar_tryon:' + kind, { productId: root.dataset.arTryonProduct })
+          }
+        }).catch(() => {})
+      }
+      // Once per product and page load, and only for a button shoppers can see.
+      const seen = new Set()
+      window.__arTryonShown = (root) => {
+        const id = root.dataset.arTryonProduct
+        if (seen.has(id) || root.classList.contains('ar-tryon--variant-off')) return
+        seen.add(id)
+        track(root, 'shown')
+      }
       // Each control names its own dialog (the block can hold two: live and
       // photo try-on), so follow its name rather than taking the first one.
       // Buttons use commandfor; the live try-on link uses data-ar-tryon-dialog.
@@ -310,7 +357,9 @@
         // transitions) and navigate themselves; this runs first, on window in
         // the capture phase, and keeps the click from reaching them.
         event.stopPropagation()
-        if (!dialog.open) dialog.showModal()
+        if (dialog.open) return
+        dialog.showModal()
+        track(link.closest('.ar-tryon'), 'opened')
       }
       if (typeof window.addEventListener === 'function') {
         window.addEventListener('click', (event) => {
@@ -373,6 +422,7 @@
             const off = !scope.includes(currentVariantId(root))
             if (root.classList.contains('ar-tryon--variant-off') !== off) {
               root.classList.toggle('ar-tryon--variant-off', off)
+              if (!off) window.__arTryonShown(root)
             }
           })
         } catch (e) { /* never let this break the product page */ }
@@ -515,8 +565,11 @@
     const availableUrl = root.dataset.arTryonAvailableUrl
     if (availableUrl) {
       try {
-        fetch(availableUrl, { credentials: 'omit' })
+        const answer = fetch(availableUrl, { credentials: 'omit' })
           .then((res) => (res && res.ok ? res.json() : null))
+        // The same answer says what the merchant switched on (see track above).
+        window.__arTryonFlags = answer.then((body) => body || {}, () => ({}))
+        answer
           .then((body) => {
             if (!body || body.available !== false) return
             // Marked first: the app embed re-inserts its root whenever a theme
@@ -558,6 +611,7 @@
             if (hidden) return
           }
           fetch(installedUrl, { mode: 'no-cors', credentials: 'omit' }).catch(() => {})
+          if (typeof window.__arTryonShown === 'function') window.__arTryonShown(root)
         } catch (e) { /* never let bookkeeping break the product page */ }
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', report, { once: true })

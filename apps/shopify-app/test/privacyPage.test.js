@@ -20,9 +20,9 @@ describe("privacy page", () => {
     expect(text).toContain("Daily counts of how many times try-on failed in each store, grouped by the kind of problem");
   });
 
-  it("limits shopper data to those anonymous counts", () => {
+  it("limits shopper data to those counts and the features a store switched on", () => {
     expect(text).toContain(
-      "Apart from these anonymous daily counts, and the photo try-on data described below for stores that use that feature, we store no data about shoppers.",
+      "Apart from these anonymous daily counts, and the try-on analytics and photo try-on data described below for stores that use those features, we store no data about shoppers.",
     );
     expect(text).not.toContain("beyond these anonymous daily counts");
     expect(text).toContain("<p>We store:</p>");
@@ -42,7 +42,7 @@ describe("privacy page", () => {
 
   it("has the new service providers sentence", () => {
     expect(text).toContain(
-      "The live try-on camera feed is never sent to any provider. Apart from the anonymous daily counts, and the photo try-on data described above for stores that use it, we hold no data about shoppers.",
+      "The live try-on camera feed is never sent to any provider. Apart from the anonymous daily counts, and the try-on analytics and photo try-on data described above for stores that use them, we hold no data about shoppers.",
     );
     expect(text).not.toContain("No camera data and no data about individual shoppers is sent");
     expect(text).not.toContain("The only shopper-related data we hold");
@@ -57,7 +57,7 @@ describe("privacy page", () => {
     expect(text).toContain("deleted after about two days, the next time the feature is used");
     expect(text).not.toContain("for up to two days");
     expect(text).not.toContain("cannot be linked back to a person");
-    expect(text).toContain("which we use only to enforce daily limits. You can ask us to delete them.");
+    expect(text).toContain("which we use only to enforce daily limits, and, for stores that use try-on analytics,");
   });
 
   it("discloses the public listing in AI shopping search", () => {
@@ -66,7 +66,15 @@ describe("privacy page", () => {
     );
   });
 
+  it("describes try-on analytics, and no longer says visitors are never counted", () => {
+    expect(text).toContain("It is off unless the store switches it on, and it only counts visitors whose choice in the store's cookie settings allows analytics.");
+    expect(text).toContain("The records are deleted after 90 days.");
+    expect(text).toContain("We do not store the identifier itself");
+    expect(text).not.toContain("We do not track individual visitors");
+    expect(text).not.toContain("log try-on sessions");
+  });
+
   it("carries the release date", () => {
-    expect(text).toContain('const UPDATED = "23 December 2026"');
+    expect(text).toContain('const UPDATED = "26 December 2026"');
   });
 });

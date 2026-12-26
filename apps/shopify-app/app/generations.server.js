@@ -68,6 +68,19 @@ async function slotsInUse(prisma, shop) {
 }
 
 /**
+ * How many more generations could run right now: free running slots, less the
+ * rows already waiting for one. Create in bulk fills only these, so its own
+ * queue (BulkItem) is what waits, not photos copied hours ahead.
+ */
+export async function freeSlots(prisma, shop) {
+  const [used, waiting] = await Promise.all([
+    slotsInUse(prisma, shop),
+    prisma.modelGeneration.count({ where: { shop, status: 'queued', startedAt: null } }),
+  ])
+  return Math.max(0, LIMITS.running - used - waiting)
+}
+
+/**
  * The start guard. AI models are capped at the plan's free allowance (there is
  * no paid overage), so a shop with none left can't start one it couldn't save.
  * Then the cost guards: at most LIMITS.perWeek starts (plus automatic retries)

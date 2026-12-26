@@ -1,0 +1,29 @@
+# Counts what visitors do after trying on, for stores that switched analytics
+# on in the app (Analytics page). Without that the pixel is not connected to
+# the store and never runs.
+type = "web_pixel_extension"
+name = "tryon-pixel"
+handle = "tryon-pixel"
+runtime_context = "strict"
+uid = "6376a34a-2d30-e848-7f65-13d76440e2cbf4a21b5d"
+
+# Shopify runs the pixel only for visitors whose consent allows analytics.
+[customer_privacy]
+analytics = true
+marketing = false
+preferences = false
+sale_of_data = "disabled"
+
+# Filled in by the app (app/analyticsSettings.server.js).
+[settings]
+type = "object"
+
+[settings.fields.shop]
+name = "Store"
+description = "The store this pixel reports for"
+type = "single_line_text_field"
+
+[settings.fields.key]
+name = "Key"
+description = "Ties reports to this store"
+type = "single_line_text_field"

@@ -1,0 +1,10 @@
+{
+  "name": "tryon-pixel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "dependencies": {
+    "@shopify/web-pixels-extension": "2.18.0"
+  }
+}

@@ -53,6 +53,47 @@ export async function fetchProductImages(admin, productId) {
   return { productId: product.id, title: product.title, handle: product.handle, images }
 }
 
+export const BULK_PRODUCT_QUERY = `#graphql
+  query BulkProduct($id: ID!) {
+    product(id: $id) {
+      id
+      title
+      handle
+      media(first: 20) {
+        nodes {
+          id
+          mediaContentType
+          ... on MediaImage { image { url } }
+        }
+      }
+      variants(first: 100) {
+        nodes { media(first: 1) { nodes { id } } }
+      }
+    }
+  }`
+
+/** What Create in bulk needs to choose a product's photos itself (modelPhotoChoice.js). */
+export async function fetchBulkProduct(admin, productId) {
+  if (typeof productId !== 'string' || !PRODUCT_GID.test(productId)) {
+    throw tagged('PRODUCT_NOT_FOUND', `not a product id: ${String(productId)}`)
+  }
+  const res = await admin.graphql(BULK_PRODUCT_QUERY, { variables: { id: productId } })
+  const body = await res.json()
+  // `data` missing is a failed answer, not a deleted product: let the caller retry.
+  if (!body?.data) throw new Error('product lookup failed')
+  const { product } = body.data
+  if (!product) throw tagged('PRODUCT_NOT_FOUND', `product ${productId} not found`)
+  return {
+    productId: product.id,
+    title: product.title,
+    handle: product.handle,
+    images: (product.media?.nodes ?? [])
+      .filter((node) => node?.mediaContentType === 'IMAGE' && node.image?.url)
+      .map((node) => ({ id: node.id, url: node.image.url })),
+    variantImageIds: [...new Set((product.variants?.nodes ?? []).flatMap((v) => (v.media?.nodes ?? []).map((m) => m.id)))],
+  }
+}
+
 function isCdnUrl(url) {
   try {
     const parsed = new URL(url)

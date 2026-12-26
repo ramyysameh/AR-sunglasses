@@ -1,0 +1,85 @@
+/* Create in bulk: long native lists, because Polaris tables get slow and drop
+   checkbox events under React 18. */
+.bulk-list,
+.bulk-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.bulk-list li + li {
+  border-top: 1px solid #ebebeb;
+}
+.bulk-list label,
+.bulk-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 4px 0;
+}
+.bulk-row { padding: 8px 0; }
+.bulk-list label { cursor: pointer; }
+.bulk-list label.is-off { cursor: default; }
+.bulk-list input { width: 18px; height: 18px; margin: 0; accent-color: #303030; }
+.bulk-list img { border-radius: 6px; object-fit: cover; }
+.bulk-list .workspace-long-text { flex: 1 1 180px; }
+
+.bulk-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+}
+.bulk-cards li {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid #e3e3e3;
+  border-radius: 8px;
+}
+
+.bulk-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bulk-tabs button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #c9c9c9;
+  border-radius: 8px;
+  background: #fff;
+  color: #303030;
+  font: inherit;
+  cursor: pointer;
+}
+.bulk-tabs button[aria-pressed='true'] {
+  background: #303030;
+  border-color: #303030;
+  color: #fff;
+}
+.bulk-tabs span { font-variant-numeric: tabular-nums; }
+
+/* Analytics page: a small plain table; Polaris' own collapses into cards on
+   phones, which would pull the two groups apart. */
+.tryon-results { overflow-x: auto; }
+.tryon-results table { width: 100%; border-collapse: collapse; }
+.tryon-results th,
+.tryon-results td {
+  padding: 10px 12px 10px 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tryon-results th[scope='row'] { text-align: left; font-weight: 450; }
+.tryon-results tbody tr { border-top: 1px solid #ebebeb; }
+.analytics-query {
+  margin: 0;
+  padding: 12px;
+  white-space: pre-wrap;
+  border-radius: 8px;
+  background: #f7f7f7;
+  font-size: 12px;
+}
+.analytics-switch { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.analytics-switch input { width: 18px; height: 18px; margin: 0; accent-color: #303030; }

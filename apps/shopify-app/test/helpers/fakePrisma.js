@@ -303,7 +303,73 @@ export function createFakePrisma() {
       return { count }
     },
   }
+  // Bulk creation queue (bulkCreate.server.js) and per-visitor analytics rows
+  // (tryonAnalytics.server.js): plain tables with one compound unique key.
+  // orderBy { createdAt: 'asc' } is what the bulk queue reads in.
+  const table = (name, uniqueKey, defaults) => {
+    const list = []
+    const clash = (fields) => list.some((row) => uniqueKey.every((key) => matches(row, { [key]: fields[key] })))
+    const insert = (data, method) => {
+      const fields = checkedData(data, `${name}.${method}`)
+      if (clash(fields)) throw Object.assign(new Error(`Unique constraint failed on ${name}`), { code: 'P2002' })
+      const now = new Date()
+      const row = { id: randomUUID(), ...defaults, createdAt: now, updatedAt: now, ...fields }
+      list.push(row)
+      return row
+    }
+    const select = ({ where, orderBy, take, skip = 0 } = {}) => {
+      let out = list.filter((row) => matches(row, where))
+      if (orderBy) {
+        if (Object.keys(orderBy).length !== 1 || !['asc', 'desc'].includes(orderBy.createdAt)) throw unsupported(`${name} orderBy ${JSON.stringify(orderBy)}`)
+        const sign = orderBy.createdAt === 'asc' ? 1 : -1
+        out = [...out].sort((a, b) => sign * (a.createdAt - b.createdAt))
+      }
+      out = out.slice(skip)
+      return (take ? out.slice(0, take) : out).map(copy)
+    }
+    return {
+      rows: list,
+      async create({ data }) { return copy(insert(data, 'create')) },
+      async createMany({ data, skipDuplicates = false }) {
+        let count = 0
+        for (const item of data) {
+          if (skipDuplicates && clash(item)) continue
+          insert(item, 'createMany')
+          count += 1
+        }
+        return { count }
+      },
+      async findFirst(args) { return select(args)[0] ?? null },
+      async findMany(args) { return select(args) },
+      async count({ where } = {}) { return select({ where }).length },
+      async groupBy({ by, where }) {
+        const seen = new Map()
+        for (const row of select({ where })) seen.set(by.map((key) => row[key]).join('|'), Object.fromEntries(by.map((key) => [key, row[key]])))
+        return [...seen.values()]
+      },
+      async updateMany({ where, data }) {
+        const fields = checkedData(data, `${name}.updateMany`)
+        const hit = list.filter((row) => matches(row, where))
+        for (const row of hit) Object.assign(row, fields, { updatedAt: new Date() })
+        return { count: hit.length }
+      },
+      async deleteMany({ where } = {}) {
+        const keep = list.filter((row) => !matches(row, where))
+        const count = list.length - keep.length
+        list.splice(0, list.length, ...keep)
+        return { count }
+      },
+    }
+  }
+  const bulkItem = table('bulkItem', ['shop', 'productId'], {
+    productHandle: null, imageUrl: null, status: 'waiting', error: null, attempts: 0, generationId: null, claimedAt: null,
+  })
+  const tryonVisitorDay = table('tryonVisitorDay', ['shop', 'day', 'visitor'], {
+    viewedAt: null, triedAt: null, cartAt: null, boughtAt: null,
+  })
   const prisma = {
+    bulkItem,
+    tryonVisitorDay,
     modelGeneration,
     engraveDesign,
     engraveTemplate,
