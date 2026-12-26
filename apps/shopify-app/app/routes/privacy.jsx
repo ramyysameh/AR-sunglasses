@@ -5,7 +5,7 @@
  */
 export const meta = () => [{ title: "Privacy Policy — AR Try-on" }];
 
-const UPDATED = "23 December 2026";
+const UPDATED = "26 December 2026";
 const CONTACT = "zendolabs@gmail.com";
 
 export default function Privacy() {
@@ -61,10 +61,46 @@ export default function Privacy() {
         </li>
       </ul>
       <p>
-        Apart from these anonymous daily counts, and the photo try-on data
-        described below for stores that use that feature, we store no data
-        about shoppers. We do not track individual visitors, log try-on
-        sessions, or build profiles.
+        Apart from these anonymous daily counts, and the try-on analytics and
+        photo try-on data described below for stores that use those features,
+        we store no data about shoppers. We do not build profiles of shoppers
+        or follow them from one store to another.
+      </p>
+
+      <h2>Try-on analytics</h2>
+      <p>
+        A store can switch on try-on analytics to see how many visitors use
+        try-on and how many of them go on to buy. It is off unless the store
+        switches it on, and it only counts visitors whose choice in the
+        store&rsquo;s cookie settings allows analytics. For those visitors we
+        store, per day:
+      </p>
+      <ul>
+        <li>
+          A one-way code made from the browser identifier Shopify gives the
+          visitor in that store. We do not store the identifier itself, and the
+          code is different in every store.
+        </li>
+        <li>
+          The times at which the visitor saw a product with try-on, opened
+          try-on, added a product with try-on to the cart, and bought one.
+        </li>
+      </ul>
+      <p>
+        We do not store names, email addresses, IP addresses, order numbers,
+        amounts, or which products were involved. The store sees totals only,
+        never individual visitors. The records are deleted after 90 days. We
+        use them for nothing else.
+      </p>
+      <p>
+        With analytics on, the app also tells Shopify, for the store&rsquo;s own
+        Shopify Analytics, that a try-on was opened or was followed by an add
+        to cart or a purchase, and for which product, without anything that
+        identifies the visitor. Separately, a store can choose to have
+        &ldquo;try-on opened&rdquo; sent to its own Google Analytics, again only
+        for visitors who allow analytics. That data goes straight from the
+        browser to the store&rsquo;s Google account, and Google handles it under
+        its own privacy policy.
       </p>
 
       <h2>Shopper try-on links</h2>
@@ -128,8 +164,8 @@ export default function Privacy() {
         model; those photos are
         deleted from our storage after 30 days. The live try-on camera feed
         is never sent to any provider. Apart from the anonymous daily
-        counts, and the photo try-on data described above for stores that
-        use it, we hold no data about shoppers.
+        counts, and the try-on analytics and photo try-on data described above
+        for stores that use them, we hold no data about shoppers.
       </p>
 
       <h2>Your rights</h2>
@@ -141,7 +177,9 @@ export default function Privacy() {
         apart from the anonymous daily counts, we hold nothing about
         shoppers except, for stores that use photo try-on, the short-lived
         hashed address records described above, which we use only to enforce
-        daily limits. You can ask us to delete them.
+        daily limits, and, for stores that use try-on analytics, the visitor
+        records described above, which we cannot link to a name or an email
+        address. You can ask us to delete them.
       </p>
 
       <h2>Contact</h2>

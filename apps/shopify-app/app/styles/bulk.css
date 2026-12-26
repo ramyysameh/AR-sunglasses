@@ -59,3 +59,26 @@
   color: #fff;
 }
 .bulk-tabs span { font-variant-numeric: tabular-nums; }
+
+/* Analytics page: a small plain table; Polaris' own collapses into cards on
+   phones, which would pull the two groups apart. */
+.tryon-results { overflow-x: auto; }
+.tryon-results table { width: 100%; border-collapse: collapse; }
+.tryon-results th,
+.tryon-results td {
+  padding: 10px 12px 10px 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tryon-results th[scope='row'] { text-align: left; font-weight: 450; }
+.tryon-results tbody tr { border-top: 1px solid #ebebeb; }
+.analytics-query {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: #f7f7f7;
+  font-size: 12px;
+}
+.analytics-switch { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.analytics-switch input { width: 18px; height: 18px; margin: 0; accent-color: #303030; }
