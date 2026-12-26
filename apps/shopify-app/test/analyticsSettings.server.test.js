@@ -19,6 +19,9 @@ const adminWith = (answers) => ({
 })
 const pixel = (id) => ({ data: { webPixel: id ? { id } : null } })
 const denied = Object.assign(new Error('Access denied for webPixel field.'), { body: { errors: { graphQLErrors: [{ extensions: { code: 'ACCESS_DENIED' } }] } } })
+// Shopify's real answer for a store that never had the pixel: an error, not null.
+const NONE = 'No web pixel was found for this app.'
+const noPixel = Object.assign(new Error(NONE), { body: { errors: { graphQLErrors: [{ message: NONE, path: ['webPixel'] }] } } })
 
 beforeEach(() => {
   calls.length = 0
@@ -40,6 +43,16 @@ describe('turning analytics on', () => {
     expect(settings.shop).toBe(SHOP)
     expect(validPixelKey(SHOP, settings.key)).toBe(true)
     expect(row).toMatchObject({ analyticsSince: new Date('2026-12-26T00:00:00Z'), shopGid: 'gid://shopify/Shop/7' })
+  })
+
+  it.each([
+    ['thrown by the client', noPixel],
+    ['in the answer body', { data: null, errors: [{ message: NONE }] }],
+  ])('connects the first pixel when Shopify says there is none, %s', async (_, none) => {
+    const admin = adminWith({ ...ok, AppPixel: none, PixelCreate: { data: { webPixelCreate: { userErrors: [], webPixel: { id: 'p1' } } } } })
+    await turnOn({ db, admin, shop: SHOP })
+    expect(calls.some((call) => call.name === 'PixelCreate')).toBe(true)
+    expect(row.analyticsSince).toBeInstanceOf(Date)
   })
 
   it('refreshes an existing pixel and keeps the original start date', async () => {
@@ -77,6 +90,7 @@ describe('reading the state', () => {
     expect(await pixelState(adminWith({ AppPixel: pixel('p1') }))).toBe('connected')
     expect(await pixelState(adminWith({ AppPixel: pixel(null) }))).toBe('missing')
     expect(await pixelState(adminWith({ AppPixel: denied }))).toBe('missing')
+    expect(await pixelState(adminWith({ AppPixel: noPixel }))).toBe('missing')
     expect(await pixelState(adminWith({ AppPixel: new Error('socket hang up') }))).toBe('unknown')
   })
   it('reads an access-denied answer that arrives in the body', async () => {
