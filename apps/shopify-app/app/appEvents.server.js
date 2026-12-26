@@ -10,6 +10,8 @@ import { tagged } from './errors.server.js'
 const TOKEN_URL = 'https://api.shopify.com/auth/access_token'
 const EVENTS_URL = 'https://api.shopify.com/app/2026-10/events'
 const TIMEOUT_MS = 3000
+// Shopify's answer carries no expiry; its docs say 60 minutes.
+const TOKEN_LIFE_MS = 60 * 60_000
 
 // The app's handle is the required prefix of a custom event name. Released
 // names cannot be changed freely, so neither may this.
@@ -18,7 +20,7 @@ const NAMES = { opened: 'tryon_opened', cart: 'tryon_added_to_cart', purchase: '
 
 export const eventHandle = (event) => (NAMES[event] ? `${APP_HANDLE}.${NAMES[event]}` : null)
 
-let cachedToken = null // { token, expiresAt }; tokens last 60 minutes
+let cachedToken = null // { token, expiresAt }
 
 /** Test seam. */
 export function resetAppEventsToken() {
@@ -43,8 +45,8 @@ async function accessToken(fetchImpl) {
   })
   if (!res.ok) throw tagged('APP_EVENTS_AUTH', `app events token request failed: ${res.status}`)
   const body = await res.json()
-  if (!body?.access_token || !(body.expires_in > 0)) throw tagged('APP_EVENTS_AUTH', 'app events token response is incomplete')
-  cachedToken = { token: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 }
+  if (!body?.access_token) throw tagged('APP_EVENTS_AUTH', 'app events token response is incomplete')
+  cachedToken = { token: body.access_token, expiresAt: Date.now() + TOKEN_LIFE_MS }
   return cachedToken.token
 }
 
