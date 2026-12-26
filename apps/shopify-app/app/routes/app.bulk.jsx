@@ -9,7 +9,7 @@ import { MAX_BATCH } from '../bulkCreate.server'
 import BulkPicker from '../components/BulkPicker'
 import BulkProgress from '../components/BulkProgress'
 import TopLevelAdminAction from '../components/TopLevelAdminAction'
-import { chunk, continueDelay, defaultTab, saveSummary, startSummary } from '../bulkView'
+import { chunk, continueDelay, defaultTab, overPlanNotice, saveSummary, startSummary } from '../bulkView'
 import workspaceStyles from '../styles/workspace.css?url'
 import bulkStyles from '../styles/bulk.css?url'
 
@@ -60,6 +60,7 @@ export default function BulkPage() {
   const [page, setPage] = useState(0)
   const [outage, setOutage] = useState(false)
   const [error, setError] = useState(null)
+  const [notice, setNotice] = useState(null)
   const [products, setProducts] = useState(null)
   const [source, setSource] = useState(null)
   const [reading, setReading] = useState(false)
@@ -152,6 +153,7 @@ export default function BulkPage() {
   const start = async () => {
     setStarting(true)
     setError(null)
+    setNotice(null)
     const totals = { queued: 0, alreadyQueued: 0, overPlan: 0 }
     const chosen = products.filter((product) => ticked.has(product.productId))
     try {
@@ -161,6 +163,9 @@ export default function BulkPage() {
         for (const key of Object.keys(totals)) totals[key] += result[key]
       }
       shopify.toast.show(startSummary(totals), { duration: 8000 })
+      setNotice(overPlanNotice(totals))
+      // Nothing started: keep the list, so the merchant doesn't have to tick it all again.
+      if (totals.queued === 0 && totals.overPlan > 0) return
       setProducts(null)
       setTicked(new Set())
       setTab('making')
@@ -245,6 +250,14 @@ export default function BulkPage() {
     <s-page heading="Create in bulk">
       <s-link slot="breadcrumb-actions" href="/app/models">Models</s-link>
       {error && <s-banner tone="critical">{error}</s-banner>}
+      {notice && (
+        <s-banner tone="warning">
+          <s-stack direction="block" gap="small-200">
+            <s-text>{notice}</s-text>
+            <s-link href="/app/models">Open Models</s-link>
+          </s-stack>
+        </s-banner>
+      )}
       {hasBatch && (
         <s-section heading="Your batch">
           <BulkProgress
@@ -276,7 +289,7 @@ export default function BulkPage() {
           <s-stack direction="block" gap="base">
             <s-paragraph>
               We build a 3D model for each product you tick, from its own photos. We pick the photos: the first 3 or 4,
-              without mixing colours. Check each model before you save it.
+              without mixing colours. Untick anything that is not eyewear, and check each model before you save it.
             </s-paragraph>
             <s-stack direction="inline" gap="small-200">
               <s-button variant={products ? 'secondary' : 'primary'} disabled={starting} onClick={() => readCatalogue(null)}>

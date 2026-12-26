@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  batchSummary, candidateNote, chunk, continueDelay, etaMessage, failureText, pausedMessage, saveSummary, startSummary, TABS, defaultTab,
+  batchSummary, candidateNote, chunk, continueDelay, etaMessage, failureText, pausedMessage, saveSummary, startSummary, overPlanNotice, TABS, defaultTab,
 } from '../app/bulkView.js'
 
 const counts = (over = {}) => ({ waiting: 0, making: 0, review: 0, saved: 0, failed: 0, ...over })
@@ -41,6 +41,11 @@ describe('messages after an action', () => {
     expect(startSummary({ queued: 0, alreadyQueued: 0, overPlan: 5 })).toBe(
       'Nothing was added. 5 were left out because your plan does not have enough AI models left.',
     )
+  })
+  it('keeps a notice on the page when the plan has no room', () => {
+    expect(overPlanNotice({ queued: 5, overPlan: 0 })).toBeNull()
+    expect(overPlanNotice({ queued: 0, overPlan: 3 })).toMatch(/^Nothing was added: your plan .* save or discard those on the Models page/)
+    expect(overPlanNotice({ queued: 2, overPlan: 1 })).toMatch(/^1 product was left out: /)
   })
   it('reports saves, including models that could not go on their product', () => {
     expect(saveSummary({ saved: 3, unmapped: 0, failed: 0 })).toBe('3 models saved and added to their products.')
