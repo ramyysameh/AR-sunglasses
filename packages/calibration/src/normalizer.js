@@ -21,6 +21,47 @@ function transformPoint(m, x, y, z) {
   ]
 }
 
+// Parts may index one shared list of points: several materials on one mesh, or one
+// shape placed twice. Every step below moves points, so it has to visit each LIST
+// once. Visiting each part moved a shared list once per part: the recenter then put
+// modelBoundsCenter that many times too low, and the engine drew the frame 3 to 67 mm
+// down the face on four real models.
+function pointLists(meshes) {
+  const lists = new Set()
+  for (const mesh of meshes) {
+    for (const prim of mesh.listPrimitives()) {
+      const acc = prim.getAttribute('POSITION')
+      if (acc) lists.add(acc)
+    }
+  }
+  return lists
+}
+
+// Give every node its own points, so that one shape placed twice (a mirrored lens)
+// can be baked into both places. Parts of the same node keep sharing.
+function separateNodes(doc) {
+  const meshes = new Set()
+  const lists = new Set()
+  for (const node of doc.getRoot().listNodes()) {
+    let mesh = node.getMesh()
+    if (!mesh) continue
+    if (meshes.has(mesh)) {
+      mesh = mesh.clone()
+      for (const prim of mesh.listPrimitives()) mesh.swap(prim, prim.clone())
+      node.setMesh(mesh)
+    }
+    meshes.add(mesh)
+    const copies = new Map()
+    for (const prim of mesh.listPrimitives()) {
+      const acc = prim.getAttribute('POSITION')
+      if (!acc || !lists.has(acc)) continue
+      if (!copies.has(acc)) copies.set(acc, acc.clone())
+      prim.setAttribute('POSITION', copies.get(acc))
+    }
+    for (const acc of pointLists([mesh])) lists.add(acc)
+  }
+}
+
 // Bake each mesh node's world transform into its vertex data so all downstream
 // geometry reads one consistent space and node transforms are identity. Handles the
 // flat (direct scene-child) node layout the modeling spec expects and that exported
@@ -32,9 +73,7 @@ function bakeNodeTransforms(doc) {
     if (!mesh) continue
     const m = node.getWorldMatrix()
     if (m.every((v, i) => Math.abs(v - IDENTITY[i]) < 1e-9)) continue
-    for (const prim of mesh.listPrimitives()) {
-      const acc = prim.getAttribute('POSITION')
-      if (!acc) continue
+    for (const acc of pointLists([mesh])) {
       const arr = acc.getArray().slice()
       for (let i = 0; i < arr.length; i += 3) {
         const [x, y, z] = transformPoint(m, arr[i], arr[i + 1], arr[i + 2])
@@ -117,14 +156,10 @@ function rescaleToRealWorld(doc, positions) {
     return 1
   }
   const s = CANONICAL_FRONT_WIDTH_M / width
-  for (const mesh of doc.getRoot().listMeshes()) {
-    for (const prim of mesh.listPrimitives()) {
-      const acc = prim.getAttribute('POSITION')
-      if (!acc) continue
-      const arr = acc.getArray().slice()
-      for (let i = 0; i < arr.length; i++) arr[i] *= s
-      acc.setArray(arr)
-    }
+  for (const acc of pointLists(doc.getRoot().listMeshes())) {
+    const arr = acc.getArray().slice()
+    for (let i = 0; i < arr.length; i++) arr[i] *= s
+    acc.setArray(arr)
   }
   // Anchor tags are non-mesh nodes; scale their translation to track the geometry.
   for (const node of doc.getRoot().listScenes()[0].listChildren()) {
@@ -139,6 +174,7 @@ export function normalizeModel(doc, spec) {
   const transforms = []
   let scale = 1
   if (liftAnchorTags(doc, spec)) transforms.push('lift-anchors')
+  separateNodes(doc)
   if (bakeNodeTransforms(doc)) transforms.push('flatten')
   let positions = mergedPositions(doc)
   if (positions.length === 0) return { doc, transforms, scale }
@@ -168,17 +204,14 @@ export function normalizeModel(doc, spec) {
       node.setTranslation([t[0] + dx, t[1] + dy, t[2] + dz])
     }
     // Bake the translation into positions too so downstream reads see it.
-    for (const mesh of doc.getRoot().listMeshes()) {
-      for (const prim of mesh.listPrimitives()) {
-        const acc = prim.getAttribute('POSITION')
-        const arr = acc.getArray().slice()
-        for (let i = 0; i < arr.length; i += 3) {
-          arr[i] += dx
-          arr[i + 1] += dy
-          arr[i + 2] += dz
-        }
-        acc.setArray(arr)
+    for (const acc of pointLists(doc.getRoot().listMeshes())) {
+      const arr = acc.getArray().slice()
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i] += dx
+        arr[i + 1] += dy
+        arr[i + 2] += dz
       }
+      acc.setArray(arr)
     }
     transforms.push('recenter')
   }
