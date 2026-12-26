@@ -4,6 +4,7 @@ import { scoreConfidence, isConfident } from './confidence.js'
 import { mergedPositions } from './glbAccess.js'
 import { computeBounds, measureFrontWidth } from './geometry.js'
 import { createFitMetadata } from './fitMetadata.js'
+import { plausibleBridge } from './nosePoint.js'
 
 // Band for a model already sized in real metres.
 //
@@ -67,10 +68,12 @@ function buildRecord(doc, anchors, width, provenance, modelScale) {
 
 export function calibrate(doc, spec, { modelScale = 1 } = {}) {
   const tags = readTags(doc, spec)
-  const width = measureFrontWidth(mergedPositions(doc))
+  const positions = mergedPositions(doc)
+  const width = measureFrontWidth(positions)
 
   if (tags.found) {
-    const fitMetadata = buildRecord(doc, tags.anchors, width, { source: 'tagged', confidence: null }, modelScale)
+    const anchors = { ...tags.anchors, bridge: plausibleBridge(tags.anchors.bridge, positions, width) }
+    const fitMetadata = buildRecord(doc, anchors, width, { source: 'tagged', confidence: null }, modelScale)
     return { fitMetadata, confidence: null, source: 'tagged', needsManual: false }
   }
 
