@@ -60,6 +60,7 @@
     "@electric-sql/pglite": "^0.6.4",
     "@shopify/api-codegen-preset": "^1.2.0",
     "@shopify/polaris-types": "1.0.1",
+    "@shopify/web-pixels-extension": "^2.18.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/eslint": "^9.6.1",

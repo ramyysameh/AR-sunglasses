@@ -174,7 +174,7 @@ export default function AnalyticsPage() {
               ? 'Try-ons, and carts and purchases that follow them, are also sent to Shopify Analytics. To chart them, open Analytics in Shopify, start a new exploration and paste this query:'
               : 'Once analytics is on, try-ons, and carts and purchases that follow them, are also sent to Shopify Analytics, where you can chart them.'}
           </s-paragraph>
-          {on && <pre className="analytics-query" tabIndex={0} aria-label="ShopifyQL query">{query}</pre>}
+          {on && <pre className="analytics-query">{query}</pre>}
           {on && <s-text color="subdued">Each visitor counts at most once a day for each step.</s-text>}
         </s-stack>
       </s-section>

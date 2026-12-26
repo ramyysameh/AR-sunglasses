@@ -17,10 +17,20 @@ export default function BulkPicker({ products, ticked, limits, loading, starting
   return (
     <s-stack direction="block" gap="base">
       <s-text>{batchSummary(products)}{loading ? ' Still reading your catalogue…' : ''}</s-text>
+      {/* Above the list: at the end it would sit under 50 rows. */}
       <s-stack direction="inline" gap="small-200" alignItems="center">
+        <s-button
+          variant="primary"
+          disabled={starting || ticked.size === 0}
+          {...(starting ? { loading: true } : {})}
+          onClick={onStart}
+        >
+          {ticked.size === 0 ? 'Create models' : `Create ${ticked.size} ${ticked.size === 1 ? 'model' : 'models'}`}
+        </s-button>
         <s-button disabled={starting} onClick={onTickAll}>Tick all that can be made</s-button>
         <s-button disabled={starting || ticked.size === 0} onClick={onUntickAll}>Untick all</s-button>
       </s-stack>
+      <s-text color="subdued">Nothing goes live until you save it.{eta ? ` ${eta}` : ''}</s-text>
       <ul className="bulk-list" aria-label="Products">
         {products.slice(current * PAGE, (current + 1) * PAGE).map((product) => {
           const note = candidateNote(product.status)
@@ -44,18 +54,6 @@ export default function BulkPicker({ products, ticked, limits, loading, starting
         })}
       </ul>
       {pages > 1 && <Pager page={current} pages={pages} onPage={setPage} />}
-      {eta && <s-paragraph color="subdued">{eta}</s-paragraph>}
-      <s-stack direction="inline" gap="small-200" alignItems="center">
-        <s-button
-          variant="primary"
-          disabled={starting || ticked.size === 0}
-          {...(starting ? { loading: true } : {})}
-          onClick={onStart}
-        >
-          {ticked.size === 0 ? 'Create models' : `Create ${ticked.size} ${ticked.size === 1 ? 'model' : 'models'}`}
-        </s-button>
-        <s-text color="subdued">Nothing goes live until you save it.</s-text>
-      </s-stack>
     </s-stack>
   )
 }

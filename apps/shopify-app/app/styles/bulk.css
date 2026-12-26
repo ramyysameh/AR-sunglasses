@@ -18,6 +18,7 @@
   min-height: 56px;
   padding: 4px 0;
 }
+.bulk-row { padding: 8px 0; }
 .bulk-list label { cursor: pointer; }
 .bulk-list label.is-off { cursor: default; }
 .bulk-list input { width: 18px; height: 18px; margin: 0; accent-color: #303030; }
@@ -75,7 +76,7 @@
 .analytics-query {
   margin: 0;
   padding: 12px;
-  overflow-x: auto;
+  white-space: pre-wrap;
   border-radius: 8px;
   background: #f7f7f7;
   font-size: 12px;
