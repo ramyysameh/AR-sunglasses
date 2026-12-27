@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { eventHandle, resetAppEventsToken, sendTryonEvent } from '../app/appEvents.server.js'
 
 const base = { shopGid: 'gid://shopify/Shop/7', event: 'opened', visitor: 'v1', productId: 'gid://shopify/Product/42', now: new Date('2026-12-26T10:00:00Z') }
-const token = () => Response.json({ access_token: 't', expires_in: 3600 })
+// The documented answer: no expires_in. Tokens last 60 minutes.
+const token = () => Response.json({ access_token: 't', token_type: 'Bearer' })
 const run = (answers, over = {}) => {
   const requests = []
   const fetchImpl = async (url, init) => {
@@ -45,6 +46,22 @@ describe('sendTryonEvent', () => {
     expect((await run([new Error('offline')])).sent).toBe(false)
     expect((await run([new Response('no', { status: 403 })])).sent).toBe(false)
     expect((await run([token(), new Response('no', { status: 422 })])).sent).toBe(false)
+  })
+  it('reuses a token for most of its hour, then asks for a new one', async () => {
+    const accepted = () => new Response('{}', { status: 202 })
+    vi.useFakeTimers({ now: base.now, toFake: ['Date'] })
+    try {
+      expect((await run([token(), accepted()])).requests).toHaveLength(2)
+      vi.setSystemTime(base.now.getTime() + 50 * 60_000)
+      expect((await run([accepted()])).requests).toHaveLength(1)
+      vi.setSystemTime(base.now.getTime() + 60 * 60_000)
+      expect((await run([token(), accepted()])).requests).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('sends nothing without a token', async () => {
+    expect(await run([Response.json({ token_type: 'Bearer' })])).toMatchObject({ sent: false, requests: [{}] })
   })
   it('sends nothing for a product view, or without the store id', async () => {
     expect((await run([], { event: 'shown' })).requests).toHaveLength(0)
