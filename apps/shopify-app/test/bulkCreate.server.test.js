@@ -206,6 +206,18 @@ describe('bulkOverview', () => {
     expect(view.paused).toBe(null)
   })
 
+  it('says which step each product being made has reached, and for how long', async () => {
+    await startBatch(prisma, { shop: SHOP, planName: 'Pro', items: items(4) })
+    await pump()
+    const rows = prisma.modelGeneration.rows
+    Object.assign(rows[0], { status: 'running', startedAt: new Date(Date.now() - 4.5 * 60_000) })
+    Object.assign(rows[1], { status: 'queued', startedAt: null })
+    rows[2].status = 'collecting'
+    Object.assign(prisma.bulkItem.rows[3], { status: 'starting', generationId: null })
+    const view = await bulkOverview(prisma, { shop: SHOP, planName: 'Pro', group: 'making' })
+    expect(view.items.map(({ step, minutes }) => [step, minutes])).toEqual([['building', 4], ['queued', 0], ['finishing', 0], ['photos', 0]])
+  })
+
   it('follows a model the merchant retried on the Workspace', async () => {
     await startBatch(prisma, { shop: SHOP, planName: 'Pro', items: items(1) })
     await pump()

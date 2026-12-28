@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  batchSummary, candidateNote, chunk, continueDelay, etaMessage, failureText, pausedMessage, saveSummary, startSummary, overPlanNotice, TABS, defaultTab,
+  batchProgress, batchSummary, candidateNote, chunk, continueDelay, etaMessage, failureText, makingText, pausedMessage, saveSummary, startSummary, overPlanNotice, TABS, defaultTab,
 } from '../app/bulkView.js'
 
 const counts = (over = {}) => ({ waiting: 0, making: 0, review: 0, saved: 0, failed: 0, ...over })
@@ -56,6 +56,22 @@ describe('messages after an action', () => {
 })
 
 describe('progress', () => {
+  it('says how far the whole batch is', () => {
+    expect(batchProgress(counts({ waiting: 60, making: 10, review: 25, saved: 22, failed: 3 }))).toEqual({
+      finished: 50, total: 120, percent: 41, text: '50 of 120 products finished (3 failed)',
+    })
+    expect(batchProgress(counts({ making: 1 }))).toMatchObject({ percent: 0, text: '0 of 1 product finished' })
+    expect(batchProgress(counts({ making: 1, saved: 499 })).percent).toBe(99)
+    expect(batchProgress(counts({ saved: 2 })).percent).toBe(100)
+    expect(batchProgress(counts()).percent).toBe(0)
+  })
+  it('says what is happening to each product being made', () => {
+    expect(makingText({ step: 'photos', minutes: 0 })).toBe('Getting the photos ready')
+    expect(makingText({ step: 'queued', minutes: 0 })).toBe('Next in line')
+    expect(makingText({ step: 'building', minutes: 0 })).toBe('Building the 3D model, just started')
+    expect(makingText({ step: 'building', minutes: 4 })).toBe('Building the 3D model, 4 min so far')
+    expect(makingText({ step: 'finishing', minutes: 9 })).toBe('Checking the finished model')
+  })
   it('explains a pause', () => {
     const limits = { perDay: 200, perWeek: 600 }
     expect(pausedMessage('DAILY_LIMIT', limits)).toContain('200')
