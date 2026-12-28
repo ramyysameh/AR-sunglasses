@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createFakePrisma } from './helpers/fakePrisma.js'
 import {
-  EVENTS, KEEP_DAYS, MAX_VISITORS_PER_DAY, cleanupVisitorDays, pixelKey, recordVisit, validPixelKey, visitorId,
+  EVENTS, KEEP_DAYS, MAX_VISITORS_PER_DAY, cleanupVisitorDays, pixelKey, productClicks, recordVisit, validPixelKey, visitorId,
 } from '../app/tryonAnalytics.server.js'
 
 const SHOP = 'stats.myshopify.com'
@@ -113,12 +113,52 @@ describe('recordVisit', () => {
   })
 })
 
+describe('clicks per product', () => {
+  const clicks = (over = {}) => productClicks(prisma, { shop: SHOP, days: 30, now: at('2026-12-26T12:00:00Z'), ...over })
+
+  it('counts every click, also repeated ones by the same visitor, most clicked first', async () => {
+    await visit('opened', '2026-12-20T10:00:00Z', { productIds: [gid(1)] })
+    for (const minute of ['01', '02', '03']) await visit('opened', `2026-12-26T10:${minute}:00Z`, { productIds: [gid(2)] })
+    await visit('opened', '2026-12-26T11:00:00Z', { visitor: 'v2', productIds: [gid(1)] })
+    expect(await clicks()).toEqual([{ productId: gid(2), clicks: 3 }, { productId: gid(1), clicks: 2 }])
+  })
+
+  it('counts clicks only: not views, carts or purchases, and nothing for a product without try-on', async () => {
+    for (const event of ['shown', 'cart', 'purchase']) await visit(event, '2026-12-26T10:00:00Z')
+    await visit('opened', '2026-12-26T10:00:00Z', { productIds: [gid(9)] })
+    expect(await clicks()).toEqual([])
+  })
+
+  it('stays inside the period, after the start of counting, and inside the store', async () => {
+    await visit('opened', '2026-12-10T10:00:00Z')
+    await visit('opened', '2026-12-25T10:00:00Z')
+    await visit('opened', '2026-12-25T10:00:00Z', { shop: 'other.myshopify.com' })
+    expect(await clicks()).toEqual([{ productId: gid(1), clicks: 2 }])
+    expect(await clicks({ days: 7 })).toEqual([{ productId: gid(1), clicks: 1 }])
+    expect(await clicks({ since: at('2026-12-20T15:00:00Z') })).toEqual([{ productId: gid(1), clicks: 1 }])
+  })
+
+  it('keeps the visitor record when the click cannot be saved', async () => {
+    prisma.tryonProductDay.upsert = async () => { throw new Error('db down') }
+    await expect(visit('opened', '2026-12-26T10:00:00Z')).rejects.toThrow('db down')
+    expect(rows()[0].triedAt).toEqual(at('2026-12-26T10:00:00Z'))
+  })
+
+  it('stores no visitor with a click', async () => {
+    await visit('opened', '2026-12-26T10:00:00Z')
+    expect(JSON.stringify(prisma.tryonProductDay.rows)).not.toContain('v1')
+  })
+})
+
 describe('cleanupVisitorDays', () => {
   it('deletes rows past the promised age and keeps the rest', async () => {
     await visit('shown', '2026-09-01T10:00:00Z')
     await visit('shown', '2026-12-20T10:00:00Z')
     expect(KEEP_DAYS).toBe(90)
+    await visit('opened', '2026-09-01T10:00:00Z')
+    await visit('opened', '2026-12-20T10:00:00Z')
     expect(await cleanupVisitorDays(prisma, at('2026-12-26T00:30:00Z'))).toBe(1)
     expect(rows()).toHaveLength(1)
+    expect(prisma.tryonProductDay.rows).toHaveLength(1)
   })
 })

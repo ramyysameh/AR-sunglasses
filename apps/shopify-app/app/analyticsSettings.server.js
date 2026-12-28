@@ -84,7 +84,8 @@ export async function turnOn({ db, admin, shop, now = new Date() }) {
     throw new Error(result?.userErrors?.[0]?.message ?? 'Shopify did not connect the pixel')
   }
   const { analyticsSince } = await readSettings(db, shop)
-  await save(db, shop, { shopGid, analyticsSince: analyticsSince ?? now })
+  // A pixel that had to be made anew means counting had stopped: start over.
+  await save(db, shop, { shopGid, analyticsSince: (id && analyticsSince) || now })
 }
 
 /** Counting stops with the setting; removing the pixel after it is tidying up. */

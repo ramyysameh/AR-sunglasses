@@ -59,19 +59,25 @@
   border-color: #303030;
   color: #fff;
 }
+/* The browser's own ring is black, so it disappears on the dark button. */
+.bulk-tabs button:focus-visible { outline: 2px solid #005bd3; outline-offset: 2px; }
 .bulk-tabs span { font-variant-numeric: tabular-nums; }
 
 /* Analytics page: a small plain table; Polaris' own collapses into cards on
    phones, which would pull the two groups apart. */
 .tryon-results { overflow-x: auto; }
+.tryon-results[aria-busy='true'] { opacity: 0.5; }
+.tryon-results p { margin: 0 0 12px; }
 .tryon-results table { width: 100%; border-collapse: collapse; }
 .tryon-results th,
 .tryon-results td {
   padding: 10px 12px 10px 0;
   text-align: right;
-  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.tryon-results th[scope='row'] { text-align: left; font-weight: 450; }
+.tryon-results td { font-variant-numeric: tabular-nums; }
+.tryon-results th:first-child { text-align: left; }
+.tryon-results th[scope='row'] { font-weight: 450; white-space: normal; overflow-wrap: anywhere; }
 .tryon-results tbody tr { border-top: 1px solid #ebebeb; }
 .analytics-query {
   margin: 0;

@@ -342,9 +342,14 @@ export function createFakePrisma() {
       async findFirst(args) { return select(args)[0] ?? null },
       async findMany(args) { return select(args) },
       async count({ where } = {}) { return select({ where }).length },
-      async groupBy({ by, where }) {
+      async groupBy({ by, where, _sum = {} }) {
         const seen = new Map()
-        for (const row of select({ where })) seen.set(by.map((key) => row[key]).join('|'), Object.fromEntries(by.map((key) => [key, row[key]])))
+        for (const row of select({ where })) {
+          const id = by.map((key) => row[key]).join('|')
+          const group = seen.get(id) ?? { ...Object.fromEntries(by.map((key) => [key, row[key]])), _sum: {} }
+          for (const key of Object.keys(_sum)) group._sum[key] = (group._sum[key] ?? 0) + row[key]
+          seen.set(id, group)
+        }
         return [...seen.values()]
       },
       async updateMany({ where, data }) {
@@ -367,9 +372,19 @@ export function createFakePrisma() {
   const tryonVisitorDay = table('tryonVisitorDay', ['shop', 'day', 'visitor'], {
     viewedAt: null, triedAt: null, cartAt: null, boughtAt: null,
   })
+  // Clicks per product and day; upsert knows only { opens: { increment } }.
+  const tryonProductDay = table('tryonProductDay', ['shop', 'day', 'productId'], { opens: 0 })
+  tryonProductDay.upsert = async ({ where, create, update }) => {
+    const key = where.shop_day_productId
+    const row = tryonProductDay.rows.find((item) => matches(item, key))
+    if (!row) return tryonProductDay.create({ data: create })
+    row.opens += update.opens.increment
+    return copy(row)
+  }
   const prisma = {
     bulkItem,
     tryonVisitorDay,
+    tryonProductDay,
     modelGeneration,
     engraveDesign,
     engraveTemplate,

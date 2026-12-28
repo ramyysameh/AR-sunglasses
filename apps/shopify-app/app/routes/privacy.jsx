@@ -5,7 +5,7 @@
  */
 export const meta = () => [{ title: "Privacy Policy — AR Try-on" }];
 
-const UPDATED = "26 December 2026";
+const UPDATED = "28 December 2026";
 const CONTACT = "zendolabs@gmail.com";
 
 export default function Privacy() {
@@ -87,10 +87,14 @@ export default function Privacy() {
         </li>
       </ul>
       <p>
-        We do not store names, email addresses, IP addresses, order numbers,
-        amounts, or which products were involved. The store sees totals only,
-        never individual visitors. The records are deleted after 90 days. We
-        use them for nothing else.
+        We also count, per day, how many times try-on was opened on each
+        product. These counts say nothing about who opened it.
+      </p>
+      <p>
+        We do not store names, email addresses, IP addresses, order numbers or
+        amounts, and a visitor&rsquo;s record does not say which products were
+        involved. The store sees totals only, never individual visitors. The
+        records are deleted after 90 days. We use them for nothing else.
       </p>
       <p>
         With analytics on, the app also tells Shopify, for the store&rsquo;s own

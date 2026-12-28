@@ -68,6 +68,14 @@ describe('summarize', () => {
     expect((await totals(90)).notUsed.visitors).toBe(2)
   })
 
+  it('leaves out visitors from before counting (re)started', async () => {
+    await add('before', '2026-12-18', { viewed: '10:00' })
+    await add('after', '2026-12-20', { viewed: '10:00' })
+    const since = new Date('2026-12-20T09:00:00Z')
+    expect((await summarize(prisma, { shop: SHOP, days: 30, since, now: NOW })).notUsed.visitors).toBe(1)
+    expect((await summarize(prisma, { shop: SHOP, days: 7, since: new Date('2026-01-01'), now: NOW })).notUsed.visitors).toBe(1)
+  })
+
   it('leaves out a purchase whose product page view is outside the period', async () => {
     await add('a', '2026-12-20', { bought: '10:00' })
     expect(await totals()).toEqual({

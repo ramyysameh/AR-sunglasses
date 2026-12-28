@@ -369,6 +369,20 @@ model TryonVisitorDay {
   @@index([day])
 }
 
+// Clicks on the try-on button per product and UTC day, for stores with try-on
+// analytics on. Totals only, nothing about who clicked. Deleted after 90 days
+// and by shop/redact.
+model TryonProductDay {
+  id        String   @id @default(uuid())
+  shop      String
+  day       DateTime @db.Date
+  productId String
+  opens     Int      @default(0)
+
+  @@unique([shop, day, productId])
+  @@index([day])
+}
+
 // Resume position for long-running cron sweeps.
 model CronCursor {
   name      String   @id

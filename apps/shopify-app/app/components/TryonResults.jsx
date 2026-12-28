@@ -1,30 +1,40 @@
 /* eslint-disable react/prop-types -- plain JSX component, no PropTypes library in use */
-import { rate, summaryLine } from '../analyticsView'
+import { rate, summaryLine, tooEarly } from '../analyticsView'
 
 const PERIODS = [7, 30, 90]
 const number = (value) => value.toLocaleString('en-US')
-const share = (count, total) => (total === 0 ? '–' : `${number(count)} (${rate(count, total)})`)
 
 const ROWS = [
   { label: 'Visitors', value: (group) => number(group.visitors) },
-  { label: 'Added a try-on product to the cart', value: (group) => share(group.carts, group.visitors) },
-  { label: 'Bought a try-on product', value: (group) => share(group.purchases, group.visitors) },
+  { label: 'Added a try-on product to the cart', value: (group, share) => share(group.carts, group.visitors) },
+  { label: 'Bought a try-on product', value: (group, share) => share(group.purchases, group.visitors) },
 ]
 
 /** The two groups side by side, with what the numbers can and cannot say. */
-export default function TryonResults({ totals, days, onPeriod }) {
+export default function TryonResults({ totals, days, since, loading = false, onPeriod }) {
+  const empty = totals.used.visitors + totals.notUsed.visitors === 0
+  // Rates would invite the comparison the headline says is too early.
+  const share = tooEarly(totals) ? number : (count, total) => `${rate(count, total)} (${number(count)})`
   return (
     <s-stack direction="block" gap="base">
-      <div className="bulk-tabs" role="group" aria-label="Period">
-        {PERIODS.map((period) => (
-          <button key={period} type="button" aria-pressed={days === period} onClick={() => onPeriod(period)}>
-            Last {period} days
-          </button>
-        ))}
-      </div>
-      <s-text type="strong">{summaryLine(totals)}</s-text>
-      <div className="tryon-results">
-        <table>
+      <s-stack direction="inline" gap="base" alignItems="center">
+        <div className="bulk-tabs" role="group" aria-label="Period">
+          {PERIODS.map((period) => (
+            <button key={period} type="button" aria-pressed={days === period} onClick={() => onPeriod(period)}>
+              Last {period} days
+            </button>
+          ))}
+        </div>
+        {since && (
+          <s-text color="subdued">
+            {`Counting since ${new Date(since).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}. Kept for 90 days.`}
+          </s-text>
+        )}
+      </s-stack>
+      <div className="tryon-results" aria-busy={loading}>
+        {/* Not s-text type="strong": Polaris draws that at normal weight. */}
+        <p aria-live="polite"><strong>{summaryLine(totals)}</strong></p>
+        {!empty && <table>
           <thead>
             <tr>
               <td></td>
@@ -36,14 +46,14 @@ export default function TryonResults({ totals, days, onPeriod }) {
             {ROWS.map(({ label, value }) => (
               <tr key={label}>
                 <th scope="row">{label}</th>
-                <td>{value(totals.used)}</td>
-                <td>{value(totals.notUsed)}</td>
+                <td>{value(totals.used, share)}</td>
+                <td>{value(totals.notUsed, share)}</td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table>}
       </div>
-      <s-unordered-list>
+      {!empty && <s-unordered-list>
         <s-list-item>
           Both groups are visitors who saw a product page with a try-on button. For those who used try-on, only what
           they did after opening it counts.
@@ -56,7 +66,7 @@ export default function TryonResults({ totals, days, onPeriod }) {
           Visitors who did not allow analytics in your cookie banner are missing from both groups, so these numbers are
           lower than your real totals.
         </s-list-item>
-      </s-unordered-list>
+      </s-unordered-list>}
     </s-stack>
   )
 }
