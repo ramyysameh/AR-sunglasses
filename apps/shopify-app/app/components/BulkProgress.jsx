@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types -- plain JSX component, no PropTypes library in use */
 import ModelViewer from './ModelViewer'
 import { Pager } from './BulkPicker'
-import { TABS, failureText, pausedMessage } from '../bulkView'
+import { TABS, batchProgress, failureText, makingText, pausedMessage } from '../bulkView'
 
 const EMPTY = {
   review: 'No models to review right now.',
@@ -16,9 +16,24 @@ export default function BulkProgress({ view, tab, limits, paused, busyIds, savin
   const { counts, items } = view
   const pause = pausedMessage(paused, limits)
   const working = counts.waiting + counts.making > 0
+  const progress = batchProgress(counts)
 
   return (
     <s-stack direction="block" gap="base">
+      <s-stack direction="block" gap="small-200">
+        <s-text type="strong">{progress.text}</s-text>
+        <div
+          className="workspace-plan-track"
+          role="progressbar"
+          aria-label="Batch progress"
+          aria-valuemin={0}
+          aria-valuemax={progress.total}
+          aria-valuenow={progress.finished}
+          aria-valuetext={progress.text}
+        >
+          <div className="workspace-plan-fill" style={{ width: `${progress.percent}%` }} />
+        </div>
+      </s-stack>
       {pause && <s-banner tone="warning">{pause}</s-banner>}
       {working && !pause && (
         <s-paragraph color="subdued">
@@ -70,6 +85,7 @@ export default function BulkProgress({ view, tab, limits, paused, busyIds, savin
                   ? <img src={item.imageUrl} alt="" width="40" height="40" loading="lazy" />
                   : <span className="workspace-product-placeholder" aria-hidden="true"></span>}
                 <span className="workspace-long-text">{item.title}</span>
+                {item.state === 'making' && <s-text color="subdued">{makingText(item)}</s-text>}
                 {item.state === 'failed' && <s-text color="subdued">{failureText(item.error)}</s-text>}
                 {item.state === 'failed' && (
                   <s-button disabled={busy} accessibilityLabel={`Try ${item.title} again`} onClick={() => onRetry(item)}>Try again</s-button>

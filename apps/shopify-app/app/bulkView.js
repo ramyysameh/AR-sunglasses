@@ -107,6 +107,31 @@ export function pausedMessage(code, { perDay, perWeek }) {
   }
 }
 
+/** How far the whole batch is. A failed product is finished too: nothing more happens to it by itself. */
+export function batchProgress(counts) {
+  const total = TABS.reduce((sum, { id }) => sum + counts[id], 0)
+  const finished = total - counts.waiting - counts.making
+  return {
+    finished,
+    total,
+    // Rounded down, so the bar is only full when everything is finished.
+    percent: total ? Math.floor((finished / total) * 100) : 0,
+    text: `${finished} of ${total} ${plural(total, 'product', 'products')} finished${counts.failed ? ` (${counts.failed} failed)` : ''}`,
+  }
+}
+
+const STEPS = {
+  photos: 'Getting the photos ready',
+  queued: 'Next in line',
+  finishing: 'Checking the finished model',
+}
+
+/** What is happening to a product that is being made. */
+export function makingText({ step, minutes }) {
+  if (STEPS[step]) return STEPS[step]
+  return minutes > 0 ? `Building the 3D model, ${minutes} min so far` : 'Building the 3D model, just started'
+}
+
 const FAILURES = {
   TOO_FEW_PHOTOS: 'This product has fewer than 3 different photos. Add photos to it, then try again.',
   PRODUCT_NOT_FOUND: 'This product is no longer in your store.',

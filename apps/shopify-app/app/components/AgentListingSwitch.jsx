@@ -25,7 +25,7 @@ export default function AgentListingSwitch({ listed, pending = false, error = nu
           disabled={pending || unknown}
           onChange={(event) => event.currentTarget.form?.requestSubmit()}
         />
-        {' '}List my try-on frames in AI shopping search
+        {' '}List my try-on frames
       </label>
       <s-paragraph>Lets AI shopping assistants find your try-on frames and send shoppers to them.</s-paragraph>
       {/* Promises about agentSearch.server.js and the daily catalog sync: keep them true.

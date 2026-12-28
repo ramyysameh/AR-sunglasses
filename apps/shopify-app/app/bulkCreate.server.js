@@ -116,6 +116,15 @@ function stateOf(item, generation) {
   }
 }
 
+// Which step a product that is being made has reached (makingText words it).
+function stepOf(item, generation) {
+  if (item.status === 'starting') return 'photos'
+  if (generation.status === 'collecting') return 'finishing'
+  return generation.startedAt ? 'building' : 'queued'
+}
+
+const minutesSince = (date) => (date ? Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 60_000)) : 0)
+
 const isActive = (state) => ['waiting', 'making', 'review'].includes(state)
 
 async function itemsWithState(prisma, shop, where = {}) {
@@ -324,6 +333,7 @@ export async function bulkOverview(prisma, { shop, planName, group = 'review', p
       error: item.error ?? (state === 'failed' ? generation?.error ?? null : null),
       generationId: generation?.id ?? null,
       previewUrl: state === 'review' ? `/generations/${generation.id}.glb` : null,
+      ...(state === 'making' && { step: stepOf(item, generation), minutes: minutesSince(generation?.startedAt) }),
     })),
   }
 }
