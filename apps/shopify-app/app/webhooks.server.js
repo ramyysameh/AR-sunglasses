@@ -70,9 +70,10 @@ export async function purgeShopData(prisma, shop) {
   const subscriptions = await prisma.shopSubscription.deleteMany({ where: { shop } })
   // No foreign keys; deleted last so a failure above leaves the index intact.
   const generationRows = await prisma.modelGeneration.deleteMany({ where: { shop } })
-  // Bulk creation queue and per-visitor try-on analytics; no foreign keys.
+  // Bulk creation queue and try-on analytics; no foreign keys.
   await prisma.bulkItem.deleteMany({ where: { shop } })
   await prisma.tryonVisitorDay.deleteMany({ where: { shop } })
+  await prisma.tryonProductDay.deleteMany({ where: { shop } })
   // Photo try-on request counters (salted IP hashes); no foreign keys.
   const photoTryons = await prisma.photoTryon.deleteMany({ where: { shop } })
   // Per-product photo try-on switches; no foreign keys.

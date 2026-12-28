@@ -70,11 +70,12 @@ describe("privacy page", () => {
     expect(text).toContain("It is off unless the store switches it on, and it only counts visitors whose choice in the store's cookie settings allows analytics.");
     expect(text).toContain("The records are deleted after 90 days.");
     expect(text).toContain("We do not store the identifier itself");
+    expect(text).toContain("how many times try-on was opened on each product");
     expect(text).not.toContain("We do not track individual visitors");
     expect(text).not.toContain("log try-on sessions");
   });
 
   it("carries the release date", () => {
-    expect(text).toContain('const UPDATED = "26 December 2026"');
+    expect(text).toContain('const UPDATED = "28 December 2026"');
   });
 });

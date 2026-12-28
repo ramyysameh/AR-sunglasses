@@ -63,6 +63,13 @@ describe('turning analytics on', () => {
     expect(row.analyticsSince).toEqual(new Date('2026-12-01T00:00:00Z'))
   })
 
+  it('starts counting afresh when the pixel had been removed', async () => {
+    row = { analyticsSince: new Date('2026-12-01T00:00:00Z') }
+    const admin = adminWith({ ...ok, AppPixel: pixel(null), PixelCreate: { data: { webPixelCreate: { userErrors: [], webPixel: { id: 'p2' } } } } })
+    await turnOn({ db, admin, shop: SHOP, now: new Date('2026-12-26T00:00:00Z') })
+    expect(row.analyticsSince).toEqual(new Date('2026-12-26T00:00:00Z'))
+  })
+
   it('stays off when Shopify refuses, and says permission is missing when it is', async () => {
     const refused = adminWith({ ...ok, AppPixel: pixel(null), PixelCreate: { data: { webPixelCreate: { userErrors: [{ message: 'bad settings' }], webPixel: null } } } })
     await expect(turnOn({ db, admin: refused, shop: SHOP })).rejects.toThrow('bad settings')

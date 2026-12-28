@@ -5,7 +5,8 @@ import { DAY_MS, utcMidnight } from './dailyCounts.server.js'
  * Try-on analytics: what visitors do after trying on
  * (docs/superpowers/specs/2026-12-26-bulk-create-and-tryon-analytics-design.md).
  *
- * One TryonVisitorDay row per visitor and day, holding times only. Off unless
+ * One TryonVisitorDay row per visitor and day, holding times only, and one
+ * TryonProductDay row per product and day, counting clicks. Off unless
  * the merchant switched it on (analyticsSettings.server.js), and Shopify runs
  * the pixel that feeds it only for visitors whose consent allows analytics.
  */
@@ -74,7 +75,14 @@ export async function recordVisit(prisma, { shop, event, visitor, productIds, no
 
   if (!outcome) {
     const viewed = await setOnce('viewedAt')
-    return { recorded: true, first: event === 'shown' ? viewed : await setOnce('triedAt'), productId }
+    if (event === 'shown') return { recorded: true, first: viewed, productId }
+    const first = await setOnce('triedAt')
+    await prisma.tryonProductDay.upsert({
+      where: { shop_day_productId: { shop, day, productId } },
+      create: { shop, day, productId, opens: 1 },
+      update: { opens: { increment: 1 } },
+    })
+    return { recorded: true, first, productId }
   }
   const column = event === 'cart' ? 'cartAt' : 'boughtAt'
   const first = await setOnce(column)
@@ -84,20 +92,33 @@ export async function recordVisit(prisma, { shop, event, visitor, productIds, no
   return { recorded: true, first, afterTryon, productId }
 }
 
+// The last `days` days, today included, but never before counting (re)started:
+// rows from before analytics was turned off and on again are still stored.
+const firstDay = ({ days, since, now }) =>
+  new Date(Math.max(utcMidnight(now).getTime() - (days - 1) * DAY_MS, since ? utcMidnight(since).getTime() : 0))
+
+/** Clicks on the try-on button per product, most clicked first. */
+export async function productClicks(prisma, { shop, days, since = null, now = new Date() }) {
+  const rows = await prisma.tryonProductDay.groupBy({
+    by: ['productId'], where: { shop, day: { gte: firstDay({ days, since, now }) } }, _sum: { opens: true },
+  })
+  return rows.map(({ productId, _sum }) => ({ productId, clicks: _sum.opens })).sort((a, b) => b.clicks - a.clicks)
+}
+
 /**
  * Totals for the last `days` days (today included), for the two groups:
  * visitors who saw a product page with try-on and opened it, and those who saw
  * one and did not. Cart and purchase count from the first opening on for the
  * first group, and from the first product page on for the second.
  */
-export async function summarize(prisma, { shop, days, now = new Date() }) {
-  const since = new Date(utcMidnight(now).getTime() - (days - 1) * DAY_MS).toISOString().slice(0, 10)
+export async function summarize(prisma, { shop, days, since = null, now = new Date() }) {
+  const from = firstDay({ days, since, now }).toISOString().slice(0, 10)
   const rows = await prisma.$queryRaw`
     WITH person AS (
       SELECT "visitor", MIN("viewedAt") AS viewed, MIN("triedAt") AS tried,
              MAX("cartAt") AS cart, MAX("boughtAt") AS bought
       FROM "TryonVisitorDay"
-      WHERE "shop" = ${shop} AND "day" >= CAST(${since} AS date)
+      WHERE "shop" = ${shop} AND "day" >= CAST(${from} AS date)
       GROUP BY "visitor"
     )
     SELECT (tried IS NOT NULL) AS used,
@@ -117,5 +138,6 @@ export async function summarize(prisma, { shop, days, now = new Date() }) {
 /** Daily: delete what is older than the privacy page promises. */
 export async function cleanupVisitorDays(prisma, now = new Date()) {
   const before = new Date(utcMidnight(now).getTime() - KEEP_DAYS * DAY_MS)
+  await prisma.tryonProductDay.deleteMany({ where: { day: { lt: before } } })
   return (await prisma.tryonVisitorDay.deleteMany({ where: { day: { lt: before } } })).count
 }
