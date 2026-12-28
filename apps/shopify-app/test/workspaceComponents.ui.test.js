@@ -591,7 +591,7 @@ describe('AgentListingSwitch', () => {
 
   it('renders checked when listed', () => {
     const html = markup(true)
-    expect(html).toContain('List my try-on frames in AI shopping search')
+    expect(html).toContain('List my try-on frames</label>')
     expect(html).toContain('Lets AI shopping assistants find your try-on frames and send shoppers to them.')
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*checked/)
   })
