@@ -620,6 +620,16 @@ describe('AgentListingSwitch', () => {
     expect(markup(false)).toMatch(/<input[^>]*name="listed"[^>]*value="true"/)
   })
 
+  it('explains itself on request, without naming an assistant', () => {
+    for (const listed of [true, false, null]) {
+      const text = markup(listed).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+      expect(text).toContain('How it works')
+      expect(text).toContain('Never customer or order data.')
+      expect(text).toContain('few assistants use it yet')
+      expect(text).not.toMatch(/ChatGPT|Gemini|Claude|Copilot|Perplexity|Siri|Alexa/i)
+    }
+  })
+
   it('puts no handler on an s-* element', () => {
     expect(source).not.toMatch(/<s-[a-z-]+[^>]*\bon(Click|Change)=/)
   })
