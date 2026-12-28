@@ -22,6 +22,7 @@ vi.mock('../app/db.server.js', () => ({
 }))
 
 const { loader } = await import('../app/routes/api.tryon-installed.jsx')
+const { forgetBlockSeen } = await import('../app/storefrontCache.server.js')
 
 function call(shop, productId = 'gid://shopify/Product/1') {
   const url = `https://app.test/api/tryon-installed?shop=${encodeURIComponent(shop)}&productId=${encodeURIComponent(productId)}`
@@ -61,6 +62,31 @@ describe('GET /api/tryon-installed', () => {
 
     expect(res.status).toBe(204)
     expect(calls.update).toHaveLength(0)
+  })
+
+  it('asks the database once per store, whichever product is viewed next', async () => {
+    calls.find.length = 0
+    await call('busy.myshopify.com', 'gid://shopify/Product/1')
+    await call('busy.myshopify.com', 'gid://shopify/Product/2')
+    expect(calls.find).toHaveLength(1)
+
+    await call('other.myshopify.com')
+    expect(calls.find).toHaveLength(2)
+  })
+
+  it('asks again after a product is mapped, so a store that starts over is seen', async () => {
+    await call('again.myshopify.com')
+    await forgetBlockSeen('again.myshopify.com')
+    calls.find.length = 0
+    await call('again.myshopify.com')
+    expect(calls.find).toHaveLength(1)
+  })
+
+  it('does not remember a product that has no try-on', async () => {
+    calls.find.length = 0
+    await call('missing.myshopify.com')
+    await call('missing.myshopify.com')
+    expect(calls.find).toHaveLength(2)
   })
 
   it('never surfaces a database failure onto the product page', async () => {

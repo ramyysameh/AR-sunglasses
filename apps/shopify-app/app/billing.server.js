@@ -1,3 +1,5 @@
+import { forgetAvailable } from './storefrontCache.server.js'
+
 // Managed Pricing: plan NAMES + product limits are the only billing facts in
 // code. Prices and the 7-day trial live in the Partner Dashboard. The names
 // here MUST match the dashboard plan names exactly, or planLimit() fails closed.
@@ -232,22 +234,26 @@ export async function applySubscriptionUpdate(prisma, shop, sub, now) {
     const graceEndsAt =
       existing?.graceEndsAt ??
       new Date(now.getTime() + GRACE_PERIOD_DAYS * DAY_MS)
-    return prisma.shopSubscription.upsert({
+    const lapsed = await prisma.shopSubscription.upsert({
       where: { shop },
       update: { planName, status, graceEndsAt },
       create: { shop, planName, status, graceEndsAt, onIntroPlan: intro, introEndsAt: intro ? introEndsAtFrom(sub.createdAt, now) : null },
     })
+    await forgetAvailable(shop)
+    return lapsed
   }
   let introEndsAt = existing?.introEndsAt ?? null
   if (intro) {
     const computed = introEndsAtFrom(sub.createdAt, now)
     if (!introEndsAt || computed < introEndsAt) introEndsAt = computed
   }
-  return prisma.shopSubscription.upsert({
+  const active = await prisma.shopSubscription.upsert({
     where: { shop },
     update: { planName, status, graceEndsAt: null, onIntroPlan: intro, introEndsAt },
     create: { shop, planName, status, graceEndsAt: null, onIntroPlan: intro, introEndsAt },
   })
+  await forgetAvailable(shop)
+  return active
 }
 
 /**

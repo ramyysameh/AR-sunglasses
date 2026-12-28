@@ -1,0 +1,4 @@
+# The storefront button's fallback link opens the same page as the clean link,
+# so crawling it only repeats the work. Clean /try/ links stay open to everyone.
+User-agent: *
+Disallow: /try/*?utm_source=store
