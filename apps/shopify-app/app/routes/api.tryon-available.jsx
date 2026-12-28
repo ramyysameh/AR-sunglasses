@@ -1,7 +1,6 @@
 import db from '../db.server'
 import { getShopSubscription, isServable, hasFreeAccess } from '../billing.server'
 import { storefrontFlags } from '../analyticsSettings.server'
-import { availableTag } from '../storefrontCache.server'
 
 // Public endpoint: the storefront button script asks it whether this shop may
 // show try-on at all, and removes its buttons when the answer is no. Without
@@ -15,9 +14,8 @@ import { availableTag } from '../storefrontCache.server'
 // learn by clicking the button -- so it is open to every origin: the script runs
 // on the merchant's storefront domain and must read the answer.
 //
-// Cached at the edge for an hour, because every product view asks and each miss
-// wakes the database. A plan or analytics change clears it (forgetAvailable); a
-// grace period that simply runs out is noticed when the hour is up. A database
+// Cached at the edge for a few minutes: it is fetched on every product view, and
+// a shop that subscribes sees its buttons back within s-maxage. A database
 // failure answers 503 with no cache, and the script keeps the buttons -- a
 // paying merchant must never lose try-on over a database blip.
 
@@ -44,20 +42,13 @@ export const loader = async ({ request }) => {
     }
   }
 
-  // `analytics` / `google`: what the merchant switched on; absent when off.
-  // null = could not be read: answer without them, but do not keep that answer.
-  const flags = available ? await storefrontFlags(db, shop) : {}
   return Response.json(
-    { available, ...flags },
+    // `analytics` / `google`: what the merchant switched on; absent when off.
+    { available, ...(available ? await storefrontFlags(db, shop) : {}) },
     {
       headers: {
         ...CORS,
-        ...(flags
-          ? {
-              'Cache-Control': 'public, max-age=60, s-maxage=3600, stale-while-revalidate=600',
-              'Vercel-Cache-Tag': availableTag(shop),
-            }
-          : { 'Cache-Control': 'no-store' }),
+        'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600',
       },
     },
   )

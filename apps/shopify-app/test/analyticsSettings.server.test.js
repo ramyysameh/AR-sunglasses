@@ -96,13 +96,13 @@ describe('reading the state', () => {
   it('reads an access-denied answer that arrives in the body', async () => {
     expect(await pixelState(adminWith({ AppPixel: { data: null, errors: [{ message: 'Access denied', extensions: { code: 'ACCESS_DENIED' } }] } }))).toBe('missing')
   })
-  it('gives the storefront only what is switched on, and null on a database error', async () => {
+  it('gives the storefront only what is switched on, and nothing on a database error', async () => {
     expect(await storefrontFlags(db, SHOP)).toEqual({})
     row = { analyticsSince: new Date(), googleEvents: false }
     expect(await storefrontFlags(db, SHOP)).toEqual({ analytics: true })
     await setGoogleEvents(db, SHOP, true)
     expect(await storefrontFlags(db, SHOP)).toEqual({ analytics: true, google: true })
     db.shopSetting.findUnique = async () => { throw new Error('db down') }
-    expect(await storefrontFlags(db, SHOP)).toBeNull()
+    expect(await storefrontFlags(db, SHOP)).toEqual({})
   })
 })
