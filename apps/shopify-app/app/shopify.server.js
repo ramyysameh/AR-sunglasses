@@ -4,11 +4,85 @@ import {
   AppDistribution,
   shopifyApp,
 } from "@shopify/shopify-app-react-router/server";
-import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
+import {
+  MissingSessionStorageError,
+  MissingSessionTableError,
+  PrismaSessionStorage,
+} from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
 
+/**
+ * Session storage that recovers when the database was asleep at startup.
+ *
+ * Neon suspends the database when nobody uses it. The library checks for the
+ * session table once, when the server starts, and keeps a failure for the life
+ * of that server. So a server that started while the database was waking up
+ * answered every admin page with "Application Error" (MissingSessionTableError)
+ * long after the database was back (production, Dec 28 2026).
+ *
+ * Here a request that meets that failure checks the database again and carries
+ * on if it answers. Repeating the operation is safe: the library raises these
+ * two errors before it sends any query.
+ */
+class WakingSessionStorage extends PrismaSessionStorage {
+  #recheck = null;
+
+  constructor(client, options) {
+    super(client, options);
+    // Requests see the startup failure when they await it. If none arrives, it
+    // must not surface as an unhandled rejection.
+    this.ready?.catch?.(() => {});
+  }
+
+  async #whenReady(operation) {
+    try {
+      return await operation();
+    } catch (error) {
+      const notReady =
+        error instanceof MissingSessionTableError ||
+        error instanceof MissingSessionStorageError;
+      if (!notReady) throw error;
+
+      // Requests that arrive together share one check.
+      this.#recheck ??= this.isReady().finally(() => {
+        this.#recheck = null;
+      });
+      if (!(await this.#recheck)) throw error;
+      return operation();
+    }
+  }
+
+  storeSession(session) {
+    return this.#whenReady(() => super.storeSession(session));
+  }
+
+  loadSession(id) {
+    return this.#whenReady(() => super.loadSession(id));
+  }
+
+  deleteSession(id) {
+    return this.#whenReady(() => super.deleteSession(id));
+  }
+
+  deleteSessions(ids) {
+    return this.#whenReady(() => super.deleteSessions(ids));
+  }
+
+  findSessionsByShop(shop) {
+    return this.#whenReady(() => super.findSessionsByShop(shop));
+  }
+}
+
 // One storage instance shared by both shopifyApp instances below.
-const prismaSessionStorage = new PrismaSessionStorage(prisma);
+//
+// Three tries two seconds apart, instead of the library's two tries five
+// seconds apart, notice a waking database sooner. With the database down, one
+// check takes about 21 s (Prisma waits 5 s per connection), so the startup
+// check plus one recheck still fit in the 60 s limit some routes set.
+const prismaSessionStorage = new WakingSessionStorage(prisma, {
+  connectionRetries: 3,
+  connectionRetryIntervalMs: 2000,
+});
 
 const appConfig = () => ({
   apiKey: process.env.SHOPIFY_API_KEY,
