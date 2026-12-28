@@ -1,5 +1,8 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, it, expect } from 'vitest'
 import {
+  GenerationRow,
   PHOTO_SLOTS,
   photoError,
   canGenerate,
@@ -209,5 +212,20 @@ describe('bulk product generation', () => {
 
   it('allows at most 10 products', () => {
     expect(MAX_PRODUCTS).toBe(10)
+  })
+})
+
+describe('GenerationRow', () => {
+  // s-badge never wraps: it cut these sentences off, or stretched the page.
+  it.each([
+    { status: 'failed', error: 'low_confidence' },
+    { status: 'running' },
+    { status: 'queued' },
+  ])('shows the whole $status message outside a badge', (state) => {
+    const generation = { id: 'g1', retriesLeft: 1, ...state }
+    const html = renderToStaticMarkup(createElement(GenerationRow, { generation, onAction: () => {} }))
+    const { label, tone } = generationView(generation)
+    expect(html).not.toContain('<s-badge')
+    expect(html).toContain(`<div class="ai-status" data-tone="${tone}">${label.replaceAll("'", '&#x27;')}</div>`)
   })
 })

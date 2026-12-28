@@ -104,3 +104,22 @@
   font: inherit;
   cursor: pointer;
 }
+
+/* An s-badge that can wrap: same colours, sizes and phone height as Polaris's. */
+.ai-status {
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.06);
+  color: rgb(97, 97, 97);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 16px;
+}
+.ai-status[data-tone="info"] { background: rgb(213, 235, 255); color: rgb(0, 58, 90); }
+.ai-status[data-tone="success"] { background: rgb(175, 254, 191); color: rgb(1, 75, 64); }
+.ai-status[data-tone="critical"] { background: rgb(254, 209, 215); color: rgb(142, 11, 33); }
+
+@media (max-width: 489.98px) {
+  .ai-status { padding-block: 4px; }
+}
