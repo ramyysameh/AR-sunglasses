@@ -192,12 +192,13 @@ function PhotoSlot({ slot, file, disabled, onFile, onRejected }) {
   )
 }
 
-function GenerationRow({ generation, disabled, onAction }) {
+export function GenerationRow({ generation, disabled, onAction }) {
   const view = generationView(generation)
   return (
     <s-box padding="base" borderWidth="base" borderRadius="base">
       <s-stack direction="block" gap="base">
-        <s-badge tone={view.tone}>{view.label}</s-badge>
+        {/* Not s-badge: it never wraps, and these labels can be whole sentences. */}
+        <div className="ai-status" data-tone={view.tone}>{view.label}</div>
         {generation.productTitle && <s-text color="subdued">From {generation.productTitle}</s-text>}
         {generation.previewUrl && <ModelViewer src={generation.previewUrl} alt="AI-generated model preview" height={320} expandable />}
         {view.actions.length > 0 && (
