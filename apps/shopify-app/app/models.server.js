@@ -2,7 +2,6 @@ import { calibrateUpload } from './calibration.server.js'
 import { saveModelGlb, readModelGlb, deleteModelGlb } from './storage.server.js'
 import { fetchRemoteGlb, assertAllowedGlbUrl, storeNumberOf, MAX_GLB_BYTES } from './remoteGlb.server.js'
 import { tagged } from './errors.server.js'
-import { forgetBlockSeen } from './storefrontCache.server.js'
 
 // Task 5 core pipeline (HTTP-free, so it's testable without the admin UI):
 // calibrate the uploaded GLB via A1, store the normalized bytes, and persist a
@@ -82,7 +81,7 @@ export async function mapProductToModel(prisma, shop, productId, modelAssetId, p
   if (!owned) {
     throw new Error('model asset does not belong to this shop')
   }
-  const mapping = await prisma.productMapping.upsert({
+  return prisma.productMapping.upsert({
     where: { shop_productId: { shop, productId } },
     update: {
       modelAssetId,
@@ -97,9 +96,6 @@ export async function mapProductToModel(prisma, shop, productId, modelAssetId, p
       variantIds: Array.isArray(variantIds) ? variantIds : [],
     },
   })
-  // A store that removed every product starts again with nothing recorded.
-  await forgetBlockSeen(shop)
-  return mapping
 }
 
 /**

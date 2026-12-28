@@ -1,6 +1,5 @@
 import db from '../db.server'
 import { recordBlockInstalled } from '../tryonConfig.server'
-import { rememberBlockSeen, wasBlockSeen } from '../storefrontCache.server'
 
 // Public endpoint: the theme block pings this once it has rendered the try-on
 // button on a storefront product page. That is the only way this app can learn
@@ -13,8 +12,9 @@ import { rememberBlockSeen, wasBlockSeen } from '../storefrontCache.server'
 // lapsed shop would only make the admin lie about the merchant's own theme,
 // and the storefront gate stays where it belongs, on the config route.
 //
-// Writes nothing a caller can read back. Once a store's button is recorded, its
-// product views skip the database for a day: every view used to wake it.
+// Writes nothing a caller can read back and is throttled to one write per
+// mapping per hour, so a flood of product-page views cannot turn this into a
+// write amplifier on the storefront's hot path.
 export const loader = async ({ request }) => {
   const url = new URL(request.url)
   const shop = url.searchParams.get('shop')
@@ -24,9 +24,7 @@ export const loader = async ({ request }) => {
   }
 
   try {
-    if (!(await wasBlockSeen(shop)) && (await recordBlockInstalled(db, shop, productId))) {
-      await rememberBlockSeen(shop)
-    }
+    await recordBlockInstalled(db, shop, productId)
   } catch (e) {
     // Best-effort by contract. A database blip must never surface on a
     // shopper's product page, and there is nothing for the caller to retry:
