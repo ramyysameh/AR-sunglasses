@@ -532,6 +532,13 @@ describe('Workspace route composition', () => {
     expect(html).toContain('heading="Support"><s-paragraph><s-link href="/app/tutorial">Tutorial</s-link></s-paragraph>')
   })
 
+  it('keeps AI shopping search in the side column, above Support, once the shop has a plan', () => {
+    const html = renderToStaticMarkup(render(baseData()))
+    expect(html).toMatch(/<s-section slot="aside" heading="AI shopping search"><form[^>]*class="agent-listing"[\s\S]*<\/form><\/s-section><s-section slot="aside" heading="Support">/)
+    expect(html.match(/class="agent-listing"/g)).toHaveLength(1)
+    expect(renderToStaticMarkup(render(baseData({ paid: false })))).not.toContain('AI shopping search')
+  })
+
   it('opens with the search from ?q= so Models can link to one model\'s products', () => {
     const page = render(baseData({
       mappings: [{ id: 'live', status: 'live', product: { title: 'Aviator' }, modelAsset: readyAsset }],

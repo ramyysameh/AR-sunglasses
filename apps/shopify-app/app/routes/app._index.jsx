@@ -470,7 +470,6 @@ export default function Workspace() {
         {data.aiModels && <AiModelFlow initialAllowance={data.aiModels} showBalance={false} maxProducts={data.usage?.planName === 'Preview' ? 1 : MAX_PRODUCTS} />}
         <PhotoTryonCard panel={data.photoTryon} />
         <EngravingCard panel={data.engraving} />
-        {data.paid !== false && <AgentListingControl listed={data.listedInAgentSearch ?? null} />}
         {hasOperations && (
           <>
             <ShopperVisitsLine visits={data.shopperVisits30d} />
@@ -514,6 +513,11 @@ export default function Workspace() {
       <ChangeModelDialog key={changeMapping?.id ?? 'no-change'} mapping={changeMapping} assets={data.assets} onDone={refreshWorkspace} session={changeDialogSession} />
       <RemoveTryOnDialog key={removeMapping?.id ?? 'no-remove'} mapping={removeMapping} onDone={refreshWorkspace} />
 
+      {data.paid !== false && (
+        <s-section slot="aside" heading="AI shopping search">
+          <AgentListingControl listed={data.listedInAgentSearch ?? null} />
+        </s-section>
+      )}
       <s-section slot="aside" heading="Support">
         <s-paragraph><s-link href="/app/tutorial">Tutorial</s-link></s-paragraph>
         <s-paragraph><s-link href="/app/additional">Help and troubleshooting</s-link></s-paragraph>
