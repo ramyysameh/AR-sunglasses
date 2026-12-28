@@ -1,6 +1,7 @@
 import { tagged } from './errors.server.js'
 import { shopGidFor } from './generationActions.server.js'
 import { pixelKey } from './tryonAnalytics.server.js'
+import { forgetAvailable } from './storefrontCache.server.js'
 
 /**
  * Switching try-on analytics on and off. On = our web pixel is connected to
@@ -64,7 +65,11 @@ export async function pixelState(admin) {
   }
 }
 
-const save = (db, shop, data) => db.shopSetting.upsert({ where: { shop }, create: { shop, ...data }, update: data })
+async function save(db, shop, data) {
+  const row = await db.shopSetting.upsert({ where: { shop }, create: { shop, ...data }, update: data })
+  await forgetAvailable(shop)
+  return row
+}
 
 export async function readSettings(db, shop) {
   const row = await db.shopSetting.findUnique({
@@ -100,13 +105,13 @@ export async function turnOff({ db, admin, shop }) {
 
 export const setGoogleEvents = (db, shop, on) => save(db, shop, { googleEvents: on === true })
 
-/** What the storefront script may do in this store. Never throws: try-on itself must not depend on it. */
+/** What the storefront script may do in this store, null when unreadable. Never throws: try-on itself must not depend on it. */
 export async function storefrontFlags(db, shop) {
   try {
     const { analyticsSince, googleEvents } = await readSettings(db, shop)
     return { ...(analyticsSince ? { analytics: true } : {}), ...(googleEvents ? { google: true } : {}) }
   } catch (error) {
     console.error('analytics: storefront flags failed', error)
-    return {}
+    return null
   }
 }
