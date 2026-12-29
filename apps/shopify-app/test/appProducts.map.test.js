@@ -82,11 +82,9 @@ describe('app.products map action', () => {
   })
 
   it('enforces the plan cap for a new product', async () => {
-    for (let i = 0; i < 10; i++) {
-      await prisma.productMapping.create({
-        data: { shop, productId: `gid://shopify/Product/${tag}-${i}`, modelAssetId: assetId },
-      })
-    }
+    await prisma.productMapping.createMany({
+      data: Array.from({ length: 50 }, (_, i) => ({ shop, productId: `gid://shopify/Product/${tag}-${i}`, modelAssetId: assetId })),
+    })
     const res = await post({ intent: 'map', productId: `gid://shopify/Product/${tag}-new`, modelAssetId: assetId })
     expect(res.error).toMatch(/limit/i)
   })
@@ -94,11 +92,9 @@ describe('app.products map action', () => {
   // Grandfathering: re-pointing an existing product at a different model is not
   // a new product and must work even at the cap.
   it('allows re-mapping an existing product at the cap', async () => {
-    for (let i = 0; i < 10; i++) {
-      await prisma.productMapping.create({
-        data: { shop, productId: `gid://shopify/Product/${tag}-${i}`, modelAssetId: assetId },
-      })
-    }
+    await prisma.productMapping.createMany({
+      data: Array.from({ length: 50 }, (_, i) => ({ shop, productId: `gid://shopify/Product/${tag}-${i}`, modelAssetId: assetId })),
+    })
     const res = await post({ intent: 'map', productId: `gid://shopify/Product/${tag}-0`, modelAssetId: assetId })
     expect(res).toMatchObject({ mapped: true })
   })

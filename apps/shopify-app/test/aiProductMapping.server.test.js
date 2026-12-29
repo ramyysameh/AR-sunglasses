@@ -28,13 +28,13 @@ describe('addGeneratedModelToProduct', () => {
   })
 
   it('remaps a product that already has try-on even at the limit', async () => {
-    const prisma = prismaWith({ existing: { id: 'm1' }, count: 10 })
+    const prisma = prismaWith({ existing: { id: 'm1' }, count: 50 })
     await expect(addGeneratedModelToProduct(args(prisma))).resolves.toEqual({ mapped: true, replaced: true })
     expect(prisma.productMapping.count).not.toHaveBeenCalled()
   })
 
   it('does not map a new product past the plan limit', async () => {
-    const prisma = prismaWith({ count: 10 })
+    const prisma = prismaWith({ count: 50 })
     await expect(addGeneratedModelToProduct(args(prisma))).resolves.toEqual({ mapped: false, reason: 'product_limit' })
     expect(deps.map).not.toHaveBeenCalled()
   })

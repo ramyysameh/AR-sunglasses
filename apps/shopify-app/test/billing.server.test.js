@@ -45,9 +45,9 @@ describe('canonicalPlanName (Shopify localizes plan names)', () => {
   })
 
   it('gives a localized plan its real limits', () => {
-    expect(planLimit('Débutant')).toBe(10)
-    expect(aiModelAllowance('Débutant')).toBe(10)
-    expect(planLimit('增长')).toBe(40)
+    expect(planLimit('Débutant')).toBe(50)
+    expect(aiModelAllowance('Débutant')).toBe(50)
+    expect(planLimit('增长')).toBe(150)
   })
 
   it('reads the plan handle from the live subscription', async () => {
@@ -62,8 +62,8 @@ describe('canonicalPlanName (Shopify localizes plan names)', () => {
 
 describe('planLimit', () => {
   it('maps each known plan name to its product cap', () => {
-    expect(planLimit('Starter')).toBe(10)
-    expect(planLimit('Growth')).toBe(40)
+    expect(planLimit('Starter')).toBe(50)
+    expect(planLimit('Growth')).toBe(150)
     expect(planLimit('Pro')).toBe(Infinity)
   })
 
@@ -75,7 +75,7 @@ describe('planLimit', () => {
   })
 
   it('exposes the tier table and grace window as constants', () => {
-    expect(PLAN_LIMITS).toEqual({ Starter: 10, Growth: 40, Pro: Infinity, Preview: 1 })
+    expect(PLAN_LIMITS).toEqual({ Starter: 50, Growth: 150, Pro: Infinity, Preview: 1 })
     expect(GRACE_PERIOD_DAYS).toBe(7)
   })
 })

@@ -134,7 +134,8 @@ export async function listMappings(prisma, shop) {
 // Bounds S3 and database growth from the public registration endpoint. Dedupe
 // by (shop, sourceUrl) already prevents re-calibrating the same file, and only
 // the shop's own files are accepted (assertShopsOwnFile).
-export const MAX_MODELS_PER_SHOP = 50
+// Kept at Growth's plan limit so it never blocks a model the plan allows.
+export const MAX_MODELS_PER_SHOP = 150
 
 // A store's number never changes, so one Admin API call per store is enough.
 const storeNumbers = new Map()

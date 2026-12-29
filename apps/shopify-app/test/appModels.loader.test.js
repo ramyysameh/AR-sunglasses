@@ -171,7 +171,7 @@ describe('app.models loader plan limit', () => {
     })
 
     subscriptionState.plan = 'Starter'
-    await mapTo(9)
+    await mapTo(49)
     let result = await loader({ request: new Request('https://x/app/models') })
     expect(result.atLimit).toBe(false)
 

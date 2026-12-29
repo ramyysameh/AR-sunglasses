@@ -5,12 +5,12 @@
 // the admin (1 product, 1 AI model to try the app). It never makes a shop
 // servable: the storefront reads ShopSubscription, not this.
 export const PREVIEW_PLAN = 'Preview'
-export const PLAN_LIMITS = { Starter: 10, Growth: 40, Pro: Infinity, [PREVIEW_PLAN]: 1 }
+export const PLAN_LIMITS = { Starter: 50, Growth: 150, Pro: Infinity, [PREVIEW_PLAN]: 1 }
 
 // Lifetime AI-generated models per plan (spec 2026-09-30). Separate from
 // PLAN_LIMITS, which caps products with try-on. A hard cap: there is no paid
 // overage. Same fail-closed rule as planLimit: unknown name -> 0.
-export const AI_MODEL_ALLOWANCE = { Starter: 10, Growth: 40, Pro: Infinity, [PREVIEW_PLAN]: 1 }
+export const AI_MODEL_ALLOWANCE = { Starter: 50, Growth: 150, Pro: Infinity, [PREVIEW_PLAN]: 1 }
 
 export function aiModelAllowance(name) {
   const plan = canonicalPlanName(name)
