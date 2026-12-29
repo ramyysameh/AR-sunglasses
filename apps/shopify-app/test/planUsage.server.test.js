@@ -6,11 +6,11 @@ const shop = 'demo-shop.myshopify.com'
 describe('planUsage', () => {
   it('reports used against the plan limit', () => {
     expect(planUsage({ planName: 'Starter', used: 4, shop }))
-      .toMatchObject({ planName: 'Starter', used: 4, limit: 10, unlimited: false, atLimit: false })
+      .toMatchObject({ planName: 'Starter', used: 4, limit: 50, unlimited: false, atLimit: false })
   })
 
   it('flags being at the limit', () => {
-    expect(planUsage({ planName: 'Starter', used: 10, shop })).toMatchObject({ atLimit: true })
+    expect(planUsage({ planName: 'Starter', used: 50, shop })).toMatchObject({ atLimit: true })
   })
 
   it('treats an unlimited plan as unlimited with no upgrade prompt', () => {

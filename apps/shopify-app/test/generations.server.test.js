@@ -55,9 +55,9 @@ beforeEach(() => {
 })
 
 describe('aiModelAllowance', () => {
-  it('gives Starter 10, Growth 40, Pro unlimited, and anything else nothing', () => {
-    expect(aiModelAllowance('Starter')).toBe(10)
-    expect(aiModelAllowance('Growth')).toBe(40)
+  it('gives Starter 50, Growth 150, Pro unlimited, and anything else nothing', () => {
+    expect(aiModelAllowance('Starter')).toBe(50)
+    expect(aiModelAllowance('Growth')).toBe(150)
     expect(aiModelAllowance('Pro')).toBe(Infinity)
     expect(aiModelAllowance('Enterprise')).toBe(0)
     expect(aiModelAllowance(null)).toBe(0)
@@ -70,19 +70,19 @@ describe('getAllowance', () => {
     await seed(prisma, ['saved', 'saved', 'saving', 'ready', 'failed', 'discarded', 'running'])
     await seed(prisma, ['saved'], { shop: 'other.myshopify.com' })
     await expect(generations.getAllowance(prisma, SHOP, 'Starter'))
-      .resolves.toEqual({ allowance: 10, used: 3, unlimited: false, freeRemaining: 7 })
+      .resolves.toEqual({ allowance: 50, used: 3, unlimited: false, freeRemaining: 47 })
   })
 
-  it('tops up on upgrade: 10 used leaves 30 on Growth', async () => {
+  it('tops up on upgrade: 50 used leaves 100 on Growth', async () => {
     const prisma = createFakePrisma()
-    await seed(prisma, Array(10).fill('saved'))
+    await seed(prisma, Array(50).fill('saved'))
     await expect(generations.getAllowance(prisma, SHOP, 'Growth'))
-      .resolves.toEqual({ allowance: 40, used: 10, unlimited: false, freeRemaining: 30 })
+      .resolves.toEqual({ allowance: 150, used: 50, unlimited: false, freeRemaining: 100 })
   })
 
   it('floors at zero after a downgrade', async () => {
     const prisma = createFakePrisma()
-    await seed(prisma, Array(12).fill('saved'))
+    await seed(prisma, Array(52).fill('saved'))
     expect((await generations.getAllowance(prisma, SHOP, 'Starter')).freeRemaining).toBe(0)
   })
 
@@ -437,7 +437,7 @@ describe('assertCanStartGeneration', () => {
 
   it('refuses a start once the plan allowance is used, except on unlimited plans', async () => {
     const prisma = createFakePrisma()
-    await seed(prisma, Array(9).fill('saved'))
+    await seed(prisma, Array(49).fill('saved'))
     await expect(generations.assertCanStartGeneration(prisma, SHOP, NOW, 'Starter')).resolves.toBeUndefined()
     await seed(prisma, ['saved'])
     await expect(generations.assertCanStartGeneration(prisma, SHOP, NOW, 'Starter')).rejects.toMatchObject({ code: 'ALLOWANCE_USED' })
@@ -449,10 +449,10 @@ describe('assertCanStartGeneration', () => {
 
   it('createGeneration refuses with ALLOWANCE_USED before inserting a row', async () => {
     const prisma = createFakePrisma()
-    await seed(prisma, Array(10).fill('saved'))
+    await seed(prisma, Array(50).fill('saved'))
     await expect(generations.createGeneration(prisma, { shop: SHOP, shopGid: SHOP_GID, photoRefs: PHOTOS, planName: 'Starter', now: NOW }))
       .rejects.toMatchObject({ code: 'ALLOWANCE_USED' })
-    expect(await prisma.modelGeneration.count({ where: { shop: SHOP } })).toBe(10)
+    expect(await prisma.modelGeneration.count({ where: { shop: SHOP } })).toBe(50)
     expect(deps.start).not.toHaveBeenCalled()
   })
 })
@@ -866,7 +866,7 @@ describe('saveGeneration', () => {
 
   it('refuses a save once the allowance is used up (hard cap), and leaves it ready', async () => {
     const prisma = createFakePrisma()
-    await seed(prisma, Array(10).fill('saved'))
+    await seed(prisma, Array(50).fill('saved'))
     const g = await readyRow(prisma)
     await expect(generations.saveGeneration(prisma, { shop: SHOP, generationId: g.id, planName: 'Starter', now: NOW }))
       .rejects.toMatchObject({ code: 'ALLOWANCE_USED' })

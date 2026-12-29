@@ -84,8 +84,8 @@ describe('startBatch', () => {
   it('stops at what is left of the plan allowance, counting unsaved models', async () => {
     await prisma.modelGeneration.create({ data: { shop: SHOP, status: 'saved', photoSetId: 's' } })
     await prisma.modelGeneration.create({ data: { shop: SHOP, status: 'ready', photoSetId: 'r' } })
-    const result = await startBatch(prisma, { shop: SHOP, planName: 'Starter', items: items(20) })
-    expect(result).toEqual({ queued: 8, alreadyQueued: 0, overPlan: 12 })
+    const result = await startBatch(prisma, { shop: SHOP, planName: 'Starter', items: items(60) })
+    expect(result).toEqual({ queued: 48, alreadyQueued: 0, overPlan: 12 })
   })
 
   it('refuses a store with no plan, bad input and oversized requests', async () => {
