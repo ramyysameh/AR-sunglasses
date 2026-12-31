@@ -856,7 +856,7 @@ describe('saveGeneration', () => {
     await expect(generations.saveGeneration(prisma, { shop: SHOP, generationId: g.id, planName: 'Starter', now: NOW }))
       .resolves.toEqual({ assetId: 'asset-1', productId: null, productHandle: null })
     const [, shopArg, bytes, filename, options] = deps.saveCalibratedModel.mock.calls[0]
-    expect([shopArg, bytes.toString(), filename, options]).toEqual([SHOP, 'glb', 'AI model', { id: g.id, label: null }])
+    expect([shopArg, bytes.toString(), filename, options]).toEqual([SHOP, 'glb', 'AI model', { id: g.id, label: null, appearance: { source: 'openai' } }])
     expect(await prisma.modelGeneration.findUnique({ where: { id: g.id } })).toMatchObject({
       status: 'saved', paid: false, modelAssetId: 'asset-1', savedAt: NOW, glbRef: null,
     })
@@ -1021,7 +1021,7 @@ describe('saveGeneration', () => {
     const prisma = createFakePrisma()
     const g = await readyRow(prisma, { photoSource: 'product', productTitle: 'Aviator Gold' })
     await generations.saveGeneration(prisma, { shop: SHOP, generationId: g.id, planName: 'Starter', now: NOW })
-    expect(deps.saveCalibratedModel).toHaveBeenCalledWith(prisma, SHOP, expect.anything(), 'AI model', { id: g.id, label: 'Aviator Gold' })
+    expect(deps.saveCalibratedModel).toHaveBeenCalledWith(prisma, SHOP, expect.anything(), 'AI model', { id: g.id, label: 'Aviator Gold', appearance: { source: 'openai' } })
   })
 
   it('adds (2) when the shop already has a model with that name', async () => {
@@ -1037,7 +1037,7 @@ describe('saveGeneration', () => {
     const prisma = createFakePrisma()
     const g = await readyRow(prisma)
     await generations.saveGeneration(prisma, { shop: SHOP, generationId: g.id, planName: 'Starter', now: NOW })
-    expect(deps.saveCalibratedModel).toHaveBeenCalledWith(prisma, SHOP, expect.anything(), 'AI model', { id: g.id, label: null })
+    expect(deps.saveCalibratedModel).toHaveBeenCalledWith(prisma, SHOP, expect.anything(), 'AI model', { id: g.id, label: null, appearance: { source: 'openai' } })
   })
 })
 

@@ -47,6 +47,8 @@ function bridgePivotFor(fitMetadata) {
 export function toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier } = {}) {
   return {
     modelUrl,
+    ...(fitMetadata.appearance?.source === 'openai'
+      ? { generatedAppearance: fitMetadata.appearance } : {}),
     frameWidthMeters: fitMetadata.frameWidthMeters,
     bridgePivot: bridgePivotFor(fitMetadata),
     leftHingePoint: fitMetadata.leftHinge,
