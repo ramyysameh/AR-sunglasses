@@ -1,4 +1,3 @@
-import { generatedAppearance } from './generatedAppearance.server.js'
 import { aiModelAllowance, PREVIEW_PLAN } from './billing.server.js'
 import { startGeneration, checkGeneration, cancelGeneration } from './modelGenerator.server.js'
 import { recordOpenAiUsage } from './openAiUsage.server.js'
@@ -606,8 +605,7 @@ async function assetForGeneration(prisma, shop, generation) {
     ? await uniqueAssetLabel(prisma, shop, generation.productTitle)
     : null
   try {
-    const appearance = await generatedAppearance(generation.photoRefs, readModelGlb)
-    return await saveCalibratedModel(prisma, shop, bytes, 'AI model', { id: generation.id, label, appearance })
+    return await saveCalibratedModel(prisma, shop, bytes, 'AI model', { id: generation.id, label })
   } catch (error) {
     // P2002: another save created it between our lookup and our create.
     if (error?.code !== 'P2002') throw error
