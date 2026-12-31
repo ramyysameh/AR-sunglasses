@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { getGlassesConfig } from '../config/arConfig.js'
+import { applyGeneratedLens } from '../core/generatedLens.js'
 import { applyLensReflection } from '../core/lensReflection.js'
 import { applyLensShading, deriveLensOpacity, resolveLensShadingConfig } from '../core/lensShading.js'
 import { createLensFilterMesh, deriveLensFilter, isLensFilterEnabled } from '../core/lensFilter.js'
@@ -251,6 +252,10 @@ export class GlassesModelLoader {
             material.depthWrite = false
             applyLensReflection(material, this.lensEnvMap, this.lensReflection)
             applyLensShading(material, child, lensShading)
+            if (modelConfig.generatedAppearance && !Number.isFinite(tunedOpacity) && !filter) {
+              material.envMapIntensity *= 0.55
+              applyGeneratedLens(material, modelConfig.generatedAppearance.colors)
+            }
           } else {
             applyFrameReflection(material, this.lensEnvMap, this.frameReflection)
           }

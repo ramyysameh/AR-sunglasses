@@ -73,3 +73,12 @@ describe('LocalFaceScanner', () => {
     })
   })
 })
+
+it('resumes from reliable turns without carrying over the old width', () => {
+  const scanner = new LocalFaceScanner()
+  expect(scanner.update(frontPose(50), true).isReady).toBe(false)
+  expect(scanner.update(frontPose(25)).isReady).toBe(false)
+  expect(scanner.update(frontPose(25), true).profile.faceWidth).toBeNull()
+  for (let i = 0; i < 12; i++) scanner.update(frontPose())
+  expect(scanner.getState().profile.faceWidth).toBeCloseTo(0.14)
+})
