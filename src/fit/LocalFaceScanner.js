@@ -123,7 +123,7 @@ export class LocalFaceScanner {
     this.frozen = Boolean(frozen)
   }
 
-  update(pose, allowResume = false) {
+  update(pose) {
     if (!pose?.anchorPoints || !pose?.rawMatrix || !pose?.faceMetrics) {
       return this.getState()
     }
@@ -153,11 +153,6 @@ export class LocalFaceScanner {
       yaw,
       headPosition: matrixPosition(pose.rawMatrix),
       createdAt: performance.now(),
-    }
-    if (allowResume && !this.profile && Math.abs(yaw) <= TURNED_MAX_YAW_DEG) {
-      // A provisional profile omits foreshortened width. Normal sampling
-      // replaces it when enough frontal observations have accumulated.
-      this.profile = { ...this._buildProfile([sample]), faceWidth: null, scale: null }
     }
     if (!stage) {
       this._addTurnedSample(sample)

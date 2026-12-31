@@ -15,7 +15,7 @@ import { resolveGlassesScaleMultiplier, resolveModelSizeMultiplier } from './gla
 import { createLensEnvironment } from './lensEnvironment.js'
 import { resolveLensReflectionConfig, resolveEnvironmentName} from './lensReflection.js'
 import { resolveFrameReflectionConfig } from './frameReflection.js'
-import { keyLightDirection, ContactShadow, resolveContactShadowConfig } from './contactShadow.js'
+import { ContactShadow, resolveContactShadowConfig } from './contactShadow.js'
 import { LensFilterLayer } from './lensFilter.js'
 import { LensSeeThrough, resolveSeeThrough } from './lensSeeThrough.js'
 import { LightEstimateSmoother, estimateCameraLight, resolveLightEstimateEnabled } from './cameraLightEstimate.js'
@@ -140,7 +140,7 @@ export class RenderLoop {
     this.lastLightSampleTime = -Infinity
     this.ambientLight = null
     this.lightEstimate = null
-    /** @type {Map<import('three').MeshStandardMaterial, number>} authored env intensity per glasses material */
+    /** @type {Map<import('three').Material, number>} authored env intensity per glasses material */
     this._baseEnvIntensity = new Map()
     this.filterMode = 'still'
     this.motionLevel = 0
@@ -460,13 +460,6 @@ export class RenderLoop {
 
   setModelConfig(modelConfig) {
     this.modelConfig = modelConfig
-    this._resumeUntil = 0
-    this._resumeFrames = 0
-    this._roomSide = 0
-    if (this.contactShadow) {
-      const { elevationDeg, azimuthDeg } = this.contactShadow.config
-      this.contactShadow.direction = keyLightDirection(elevationDeg, azimuthDeg)
-    }
   }
 
   setFilterParams(params = {}) {
@@ -529,7 +522,6 @@ export class RenderLoop {
     this._headWidthCount = 0
     this._splayForWidth = null
     this._splayForScale = null
-    this._fastTurn = 0
     this._lastRotQuat = null
     this._angVelQ = null
   }
@@ -593,10 +585,6 @@ export class RenderLoop {
       this.prevFilteredPos = null
       this.predictionDelta = 0
       this.fitCalibrator?.reset?.()
-      if (this.modelConfig?.generatedAppearance && this.localFaceScanner?.profile) {
-        this._resumeUntil = this.lastTrackingTimestamp + 4500
-      }
-      this._resumeFrames = 0
       this.localFaceScanner?.reset?.()
       this.profileGuard?.reset?.()
       this.guardOpacity = 1
@@ -712,8 +700,6 @@ export class RenderLoop {
       const angularSpeed = rawQuat.angleTo(this.lastRawQuat) / dt // rad/s
       // More sensitive: a head turn should hit full motion quickly so the filters
       // open up immediately and the glasses don't trail the turn.
-      // During rapid reversals, prediction can carry the frame past the face.
-      this._fastTurn = THREE.MathUtils.smoothstep(angularSpeed, 0.8, 1.8)
       angularMotion = THREE.MathUtils.clamp(angularSpeed / 0.35, 0, 1)
     }
 
@@ -920,11 +906,6 @@ export class RenderLoop {
 
     this.glassesRoot.visible = this._applyGuardOpacity(this.guardOpacity ?? 1)
     this.glassesRoot.position.copy(transform.position)
-    if (this.modelConfig?.generatedAppearance) {
-      repinSaddle(this.glassesRoot.position, this.modelConfig.bridgePivot, transform.scale, scale, transform.quaternion)
-      // Keep the height adjustment independent of roll, like verticalOffset.
-      if (this._urlVerticalOffset == null) this.glassesRoot.position.y += 0.004
-    }
     this.glassesRoot.position.y += verticalOffset
     this.glassesRoot.quaternion.copy(transform.quaternion)
     this.glassesRoot.scale.setScalar(scale)
@@ -1402,16 +1383,6 @@ export class RenderLoop {
       const ctx = this._lightCtx
       ctx.drawImage(video, 0, 0, LIGHT_SAMPLE_W, LIGHT_SAMPLE_H)
       const { data } = ctx.getImageData(0, 0, LIGHT_SAMPLE_W, LIGHT_SAMPLE_H)
-      if (this.modelConfig?.generatedAppearance) {
-        let left = 0, right = 0
-        for (let i = 0; i < data.length; i += 4) {
-          const value = data[i] + 2 * data[i+1] + data[i+2]
-          if ((i / 4) % LIGHT_SAMPLE_W < LIGHT_SAMPLE_W / 2) left += value
-          else right += value
-        }
-        const side = (right - left) / Math.max(1, right + left)
-        this._roomSide = THREE.MathUtils.lerp(this._roomSide ?? 0, THREE.MathUtils.clamp(side * 2, -1, 1), 0.3)
-      }
       const estimate = this.lightSmoother.push(estimateCameraLight(data, LIGHT_SAMPLE_W, LIGHT_SAMPLE_H), now)
       if (estimate) {
         this.lightEstimate = estimate
@@ -1435,15 +1406,6 @@ export class RenderLoop {
     // mirrors a bright studio reads as lit from nowhere.
     for (const [material, base] of this._baseEnvIntensity) {
       material.envMapIntensity = base * estimate.intensity
-      if (this.modelConfig?.generatedAppearance) {
-        if (material.envMapRotation) material.envMapRotation.y = (this._roomSide ?? 0) * 0.65
-        const { r, g, b } = estimate.color
-        material.userData?.photoLight?.value.set(r,g,b).multiplyScalar(estimate.intensity ** 0.32)
-      }
-    }
-    if (this.modelConfig?.generatedAppearance && this.contactShadow) {
-      const { elevationDeg, azimuthDeg } = this.contactShadow.config
-      this.contactShadow.direction = keyLightDirection(elevationDeg, azimuthDeg + (this._roomSide ?? 0) * 30)
     }
   }
 
@@ -1589,16 +1551,7 @@ export class RenderLoop {
         )
       }
 
-      // After a short loss build a new provisional fit from fresh poses.
-      // Never reuse the previous face's measurements.
-      if (this.modelConfig?.generatedAppearance && timestamp < this._resumeUntil &&
-          this.faceTracker?.lastDetectionWasFresh !== false) {
-        const reliable = pose.poseQuality >= 0.7 && Math.abs(pose.rawPose?.euler?.y) < 0.62
-        this._resumeFrames = reliable ? this._resumeFrames + 1 : 0
-      }
-      const scanState = this.localFaceScanner.update(pose,
-        this.modelConfig?.generatedAppearance && timestamp < this._resumeUntil && this._resumeFrames >= 4)
-      if (scanState.isReady) this._resumeUntil = 0
+      const scanState = this.localFaceScanner.update(pose)
       this.fitCalibrator.update(pose)
 
       if (!scanState.isReady) {
@@ -1708,11 +1661,6 @@ export class RenderLoop {
       const displayPose = this.poseInterpolator.sample(timestamp)
       const displayPos = displayPose?.position ?? predictedPos
       const displayQuat = displayPose?.quaternion ?? predictedQuat
-      if (this.modelConfig?.generatedAppearance && this._fastTurn > 0 && freshDetection) {
-        const weight = 0.65 * this._fastTurn
-        displayPos.lerp(tunedPosition, weight)
-        displayQuat.slerp(smoothQuat, weight)
-      }
       // The occluder mesh is built from RAW per-frame landmarks (it has to be,
       // to deform to the actual face shape), while the frame above just went
       // through OneEuro smoothing + predictive lead + this same depth damping.
