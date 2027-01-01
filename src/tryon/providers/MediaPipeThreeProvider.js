@@ -326,29 +326,16 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     this.renderLoop.setGlassesRoot(glassesRoot)
   }
 
+  /**
+   * A photo of what the shopper sees.
+   * @returns {Promise<Blob | null>} null while there are no glasses on a face
+   */
   async capture() {
-    if (!this.renderLoop?.renderer) {
-      return null
-    }
-
-    const width = this.video.videoWidth || this.canvas.width || 1280
-    const height = this.video.videoHeight || this.canvas.height || 720
-    const captureCanvas = document.createElement('canvas')
-    const ctx = captureCanvas.getContext('2d')
-
-    captureCanvas.width = width
-    captureCanvas.height = height
-    ctx.drawImage(this.video, 0, 0, width, height)
-    ctx.drawImage(this.renderLoop.renderer.domElement, 0, 0, width, height)
-
-    const result = {
-      dataUrl: captureCanvas.toDataURL('image/png'),
-      filename: `${this.currentSkuKey ?? 'tryon'}-mediapipe-tryon.png`,
-    }
-
-    this.emit('captureReady', result)
-
-    return result
+    const picture = this.renderLoop?.picture()
+    if (!picture) return null
+    const blob = await new Promise((resolve) => picture.toBlob(resolve, 'image/jpeg', 0.92))
+    if (!blob) throw new Error('The browser could not encode the photo.')
+    return blob
   }
 
   async destroy() {

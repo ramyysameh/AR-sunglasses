@@ -1365,6 +1365,39 @@ export class RenderLoop {
   }
 
   /**
+   * The layers on screen as one picture, or null while there are no glasses on
+   * a face. Draws first: without preserveDrawingBuffer the canvas can only be
+   * read in the same task as the draw.
+   * @returns {HTMLCanvasElement | null}
+   */
+  picture() {
+    if (!this.running || !this.glassesRoot?.visible || !this.video?.videoWidth) return null
+    this._render()
+    const { width, height } = this.canvas
+    const out = document.createElement('canvas')
+    out.width = width
+    out.height = height
+    const ctx = out.getContext('2d')
+
+    // The camera as style.css and the provider show it: object-fit: cover, mirrored.
+    const { videoWidth, videoHeight } = this.video
+    const scale = Math.max(width / videoWidth, height / videoHeight)
+    const w = videoWidth * scale
+    const h = videoHeight * scale
+    ctx.setTransform(-1, 0, 0, 1, width, 0)
+    ctx.drawImage(this.video, (width - w) / 2, (height - h) / 2, w, h)
+    ctx.resetTransform()
+
+    if (this.lensFilter?.showing) {
+      ctx.globalCompositeOperation = 'multiply'
+      ctx.drawImage(this.lensFilter.canvas, 0, 0, width, height)
+      ctx.globalCompositeOperation = 'source-over'
+    }
+    ctx.drawImage(this.canvas, 0, 0)
+    return out
+  }
+
+  /**
    * Reads a thumbnail of the camera frame and nudges the frame's lighting toward
    * the room's. See cameraLightEstimate.js for what is and is not estimated.
    */

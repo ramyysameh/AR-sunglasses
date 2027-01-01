@@ -103,7 +103,7 @@ export default function TryPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(data) }} />
       <h1>{`Try on ${data.title} from ${data.storeName}`}</h1>
       {data.imageUrl && <img className="tp-poster" src={data.imageUrl} alt={data.imageAlt || data.title} />}
-      <iframe className="tp-frame" title={`Try on ${data.title}`} src={src} allow="camera; fullscreen" />
+      <iframe className="tp-frame" title={`Try on ${data.title}`} src={src} allow="camera; fullscreen; web-share" />
       <div className="tp-row">
         {variants.length > 1 && (
           <select aria-label="Choose a variant" value={variantId} onChange={(e) => setVariantId(e.target.value)}>

@@ -76,7 +76,7 @@ describe('try-on page', () => {
     expect(html).toContain('Try on Classic Aviator from Gripz')
     const src = `/tryon/index.html?shop=gripz-co.myshopify.com&amp;productId=${encodeURIComponent(TRYON.productGid)}&amp;gscale=1.6&amp;src=page`
     expect(html).toContain(`src="${src}"`)
-    expect(html).toContain('allow="camera; fullscreen"')
+    expect(html).toContain('allow="camera; fullscreen; web-share"')
     expect(html.match(/<option/g)).toHaveLength(2)
     expect(html).toContain('Buy at Gripz')
     expect(html).toContain('href="https://shop.example.com/cart/501:1"')
