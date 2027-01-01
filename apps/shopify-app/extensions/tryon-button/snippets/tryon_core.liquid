@@ -154,7 +154,7 @@
     data-ar-tryon-product="{{ product.id }}"
     data-ar-tryon-product-title="{{ product.title | escape }}"
     data-ar-tryon-product-variants="{{ product.variants | map: 'id' | join: ',' }}"
-    {% unless settings.show_add_to_cart == false or request.design_mode %}data-ar-tryon-cart="true"{% endunless %}
+    {% if settings.show_add_to_cart and request.design_mode != true %}data-ar-tryon-cart="true"{% endif %}
   {% endif %}
   {% unless request.design_mode %}
     data-ar-tryon-available-url="{{ app_origin }}/api/tryon-available?shop={{ shop.permanent_domain | url_encode }}"

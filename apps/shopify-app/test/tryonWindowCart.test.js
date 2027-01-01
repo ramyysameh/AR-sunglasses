@@ -55,6 +55,15 @@ function page({ fields = [productForm()], respond = async () => ({ ok: true }), 
 }
 
 describe('add to cart from the try-on window', () => {
+  it('stays off until the merchant turns it on, also in themes saved before the setting existed', () => {
+    for (const block of ['tryon_button', 'tryon_embed']) {
+      const source = readFileSync(new URL(`../extensions/tryon-button/blocks/${block}.liquid`, import.meta.url), 'utf8')
+      const schema = JSON.parse(source.match(/{% schema %}([\s\S]*?){% endschema %}/)[1])
+      expect(schema.settings.find(({ id }) => id === 'show_add_to_cart').default).toBe(false)
+    }
+    expect(liquid).toContain('{% if settings.show_add_to_cart and request.design_mode != true %}data-ar-tryon-cart="true"{% endif %}')
+  })
+
   it('is offered while the page has a usable Add to cart button', async () => {
     expect(await page().send('ar-tryon:hello')).toEqual([{ type: 'ar-tryon:cart' }, APP])
   })
