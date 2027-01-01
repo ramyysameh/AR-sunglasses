@@ -323,6 +323,26 @@
           }
         }).catch(() => {})
       }
+      // Starts loading the live try-on before it is opened, so its downloads and
+      // graphics warm-up (20+ s on a slow PC) are over by the shopper's tap. The
+      // frame cannot rely on loading="lazy" for that: Chrome 159 stopped loading
+      // one in a closed dialog. The engine asks for the camera only once it is on
+      // screen. Waits for the page's own load, so it does not delay the store's,
+      // and for the app's answer, so a store without a plan loads nothing.
+      // shortcut: markup a theme re-inserts later loads on tap; revisit if
+      // merchants report a slow start after changing variant.
+      const loadEarly = (root) => {
+        const link = root.querySelector('a.ar-tryon__open')
+        const dialog = link && dialogFor(link)
+        const frame = dialog && dialog.querySelector('.ar-tryon__frame')
+        if (!frame) return
+        const load = async () => {
+          const flags = await window.__arTryonFlags
+          if (!flags || flags.available !== false) frame.loading = 'eager'
+        }
+        if (document.readyState === 'complete') load()
+        else window.addEventListener('load', load, { once: true })
+      }
       // Once per product and page load, and only for a button shoppers can see.
       const seen = new Set()
       window.__arTryonShown = (root) => {
@@ -330,6 +350,7 @@
         if (seen.has(id) || root.classList.contains('ar-tryon--variant-off')) return
         seen.add(id)
         track(root, 'shown')
+        loadEarly(root)
       }
       // Each control names its own dialog (the block can hold two: live and
       // photo try-on), so follow its name rather than taking the first one.
@@ -446,9 +467,9 @@
       // Closing the dialog only hides it. The engine iframe stayed loaded, so
       // its camera stream kept running and the shopper's camera light stayed on
       // after they had closed the try-on. Swapping in a fresh copy of the iframe
-      // unloads the old document, which ends its camera tracks. The copy is lazy
-      // and sits in a closed dialog, so it loads (and asks for the camera) only
-      // when the try-on is opened again. Covers the close button, Esc, and any
+      // unloads the old document, which ends its camera tracks. The copy gets
+      // ready for the next opening but, in a closed dialog, does not ask for the
+      // camera. Covers the close button, Esc, and any
       // theme script calling close(). `close` does not bubble, hence capture.
       // Custom engraving: the page was rendered for one variant; the shopper
       // may have picked another since. Point the (still unloaded) designer at
