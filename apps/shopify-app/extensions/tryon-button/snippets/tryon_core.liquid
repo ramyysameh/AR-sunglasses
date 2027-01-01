@@ -144,7 +144,6 @@
   {% if variant_scope != '' %}
     data-ar-tryon-variants="{{ variant_scope | escape }}"
     data-ar-tryon-variant="{{ current_variant_id }}"
-    data-ar-tryon-product-variants="{{ product.variants | map: 'id' | join: ',' }}"
   {% endif %}
   {% if request.design_mode %}
     data-ar-tryon-design-mode="true"
@@ -154,6 +153,8 @@
   {% if tryon_enabled %}
     data-ar-tryon-product="{{ product.id }}"
     data-ar-tryon-product-title="{{ product.title | escape }}"
+    data-ar-tryon-product-variants="{{ product.variants | map: 'id' | join: ',' }}"
+    {% unless settings.show_add_to_cart == false or request.design_mode %}data-ar-tryon-cart="true"{% endunless %}
   {% endif %}
   {% unless request.design_mode %}
     data-ar-tryon-available-url="{{ app_origin }}/api/tryon-available?shop={{ shop.permanent_domain | url_encode }}"
@@ -190,7 +191,7 @@
     </button>
     <iframe
       class="ar-tryon__frame"
-      allow="camera; fullscreen"
+      allow="camera; fullscreen; web-share"
       src="{{ engine_url }}?shop={{ shop.permanent_domain | url_encode }}&productId={{ product_gid | url_encode }}{% if model_url != blank %}&model={{ model_url | url_encode }}{% endif %}&gscale={{ gscale }}"
       loading="lazy"
     ></iframe>
@@ -400,14 +401,15 @@
       // and most others keep it current), then ?variant= in the URL, then the
       // variant the page was rendered with. Only ids of THIS product count, so
       // a quick-add form for another product on the page can't flip it.
+      const isOwnVariant = (root, value) =>
+        value != null && (root.dataset.arTryonProductVariants || '').split(',').filter(Boolean).includes(String(value))
+      const selectedFields = (root) =>
+        [...document.querySelectorAll('form[action*="/cart/add"] [name="id"], [name="id"][form]')].filter((field) =>
+          !((field.type === 'radio' || field.type === 'checkbox') && !field.checked) && isOwnVariant(root, field.value))
       const currentVariantId = (root) => {
-        const own = (root.dataset.arTryonProductVariants || '').split(',').filter(Boolean)
-        const isOwn = (value) => value != null && own.includes(String(value))
-        const fields = document.querySelectorAll('form[action*="/cart/add"] [name="id"], [name="id"][form]')
-        for (const field of fields) {
-          if ((field.type === 'radio' || field.type === 'checkbox') && !field.checked) continue
-          if (isOwn(field.value)) return String(field.value)
-        }
+        const isOwn = (value) => isOwnVariant(root, value)
+        const [field] = selectedFields(root)
+        if (field) return String(field.value)
         const search = (window.location && window.location.search) || ''
         const fromUrl = new URLSearchParams(search).get('variant')
         if (isOwn(fromUrl)) return fromUrl
@@ -479,6 +481,56 @@
             }
           } catch (e) { /* the designer still opens, on the rendered variant */ }
         }, true)
+      }
+
+      // Add to cart from inside the try-on window (the other half is the
+      // engine's src/ui/shopperControls.js). It sends the page's OWN product
+      // form, so the variant, quantity, engraving text, subscription and so on
+      // are what the shopper chose. It is offered only while that form has an
+      // Add to cart button a shopper could press: a sold-out frame, or a store
+      // whose lens picker replaces the button, never gets a wrong order.
+      const cartForm = (root) => selectedFields(root).map((field) => field.form).find((form) => {
+        if (!form) return false
+        const controls = [...form.elements]
+        const button = controls.find((el) => el.name === 'add') || controls.find((el) => el.type === 'submit')
+        return button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && button.getClientRects().length > 0
+      })
+      const shopPath = (path) => {
+        const routes = window.Shopify && window.Shopify.routes
+        return ((routes && routes.root) || '/').replace(/\/?$/, '/') + path
+      }
+      const addToCart = async (root) => {
+        const form = cartForm(root)
+        if (!form) return { ok: false }
+        if (!form.checkValidity()) return { ok: false, error: 'incomplete' }
+        const res = await fetch(shopPath('cart/add.js'), {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new FormData(form),
+          credentials: 'same-origin',
+        })
+        if (res.ok) return { ok: true }
+        const body = await res.json().catch(() => null)
+        return { ok: false, message: body && body.description }
+      }
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('message', async (event) => {
+          const type = event.data && event.data.type
+          if (type !== 'ar-tryon:hello' && type !== 'ar-tryon:add' && type !== 'ar-tryon:view-cart') return
+          // Only the try-on window itself, and only while it shows our page.
+          const frame = [...document.querySelectorAll('.ar-tryon[data-ar-tryon-cart] .ar-tryon__frame')]
+            .find((el) => el.contentWindow === event.source)
+          if (!frame || new URL(frame.src).origin !== event.origin) return
+          const root = frame.closest('.ar-tryon')
+          const reply = (message) => event.source.postMessage(message, event.origin)
+          if (type === 'ar-tryon:hello') {
+            if (cartForm(root)) reply({ type: 'ar-tryon:cart' })
+          } else if (type === 'ar-tryon:view-cart') {
+            window.location.assign(shopPath('cart'))
+          } else {
+            reply({ type: 'ar-tryon:added', ...await addToCart(root).catch(() => ({ ok: false })) })
+          }
+        })
       }
 
       document.addEventListener('close', (event) => {

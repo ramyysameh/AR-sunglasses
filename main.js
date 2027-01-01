@@ -8,6 +8,7 @@ import { applyPreviewLayout } from './src/tryon/previewLayout.js'
 import { fetchTryonConfig } from './src/tryon/tryonConfigRequest.js'
 import { createFailureReporter } from './src/support/failureReport.js'
 import { toShopperError } from './src/support/tryOnError.js'
+import { createShopperControls } from './src/ui/shopperControls.js'
 
 const video = document.getElementById('camera-feed')
 const canvas = document.getElementById('overlay-canvas')
@@ -28,6 +29,7 @@ applyPreviewLayout(params, document.body)
 const reportFailure = createFailureReporter({ shop, src })
 
 let tryOnEngine = null
+const controls = createShopperControls({ win: window, capture: async () => tryOnEngine?.capture() })
 
 const REMOTE_SKU_KEY = '__remote__'
 
@@ -208,11 +210,13 @@ async function startEngine() {
   await tryOnEngine.init(container, runtimeConfig)
   await tryOnEngine.start()
   setLoading('')
+  controls.show()
 }
 
 /** Tells the shopper what went wrong, with "Try again" where that can help. */
 async function showFailure(cause) {
   console.error('AR try-on failed:', cause)
+  controls.hide()
   const { message, reason, recoverable } = toShopperError(cause)
   reportFailure(reason)
   // Tear down a partial session before a retry, unless only the camera failed
@@ -247,6 +251,7 @@ async function main() {
       await tryOnEngine.resume()
       await tryOnEngine.start()
       setLoading('')
+      controls.show()
     } else {
       await startEngine()
     }

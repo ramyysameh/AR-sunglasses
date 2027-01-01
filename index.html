@@ -13,6 +13,21 @@
       <video id="camera-feed" playsinline muted></video>
       <canvas id="overlay-canvas"></canvas>
 
+      <div id="controls" hidden>
+        <p id="notice" role="status"></p>
+        <button id="take-photo" class="control" type="button">Take photo</button>
+        <button id="add-to-cart" class="control control--main" type="button" hidden>Add to cart</button>
+      </div>
+
+      <dialog id="photo" aria-label="Your photo">
+        <img id="photo-image" alt="You wearing the glasses" />
+        <p class="photo-hint">You can also press and hold the photo to save it.</p>
+        <div class="photo-actions">
+          <button id="photo-back" class="control" type="button">Back</button>
+          <button id="photo-save" class="control control--main" type="button">Save photo</button>
+        </div>
+      </dialog>
+
       <div id="loading">Preparing your try‑on…</div>
     </div>
     <script type="module" src="./main.js"></script>
