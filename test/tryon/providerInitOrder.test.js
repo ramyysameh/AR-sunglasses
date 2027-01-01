@@ -11,7 +11,8 @@ vi.mock('../../src/tracking/FaceTracker.js', () => ({
     constructor() {
       this.dispose = vi.fn()
       this.warmUp = vi.fn()
-      this.init = vi.fn(() => new Promise((resolve) => { this.release = () => resolve(this) }))
+      this.upgrade = vi.fn()
+      this.init = vi.fn(() => new Promise((resolve, reject) => { this.release = () => resolve(this); this.fail = reject }))
       stubs.trackers.push(this)
     }
   },
@@ -145,6 +146,41 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     await ready
   })
 
+  it('gets the glasses ready while the face tracker is still downloading', async () => {
+    const ready = providerWithCamera(deferred())
+    ready.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' }).catch(() => {})
+    await flush()
+    expect(stubs.loads).toHaveLength(1)
+    expect(stubs.loops[0].warmUp).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a tracker that cannot be had at once, without waiting for the glasses', async () => {
+    const provider = providerWithCamera({ promise: Promise.resolve() })
+    stubs.fetchModelBytes.mockReturnValueOnce(new Promise(() => {}))
+    const outcome = provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
+      .then(() => 'started', (error) => error.message)
+    await flush()
+    stubs.trackers[0].fail(new Error('no tracker'))
+    expect(await Promise.race([outcome, flush().then(() => 'still waiting')])).toBe('no tracker')
+  })
+
+  it('upgrades the tracker once everything is ready, only while the try-on is still closed', async () => {
+    const opened = deferred()
+    stubs.shown = opened.promise
+    const provider = providerWithCamera({ promise: Promise.resolve() })
+    const ready = provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
+    await flush()
+    expect(stubs.trackers[0].upgrade).not.toHaveBeenCalled()
+    stubs.trackers[0].release()
+    await flush()
+    expect(stubs.trackers[0].upgrade).toHaveBeenCalledTimes(1)
+    const [stillClosed] = stubs.trackers[0].upgrade.mock.calls[0]
+    expect(stillClosed()).toBe(true)
+    opened.resolve()
+    await ready
+    expect(stillClosed()).toBe(false)
+  })
+
   it('tells the shopper in plain words when the 3D graphics cannot start', async () => {
     const raw = new Error('Error creating WebGL context.')
     stubs.onLoopInit = () => { throw raw }
@@ -219,7 +255,8 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     stubs.trackers[0].release()
     await flush()
     expect(stubs.trackers[0].dispose).toHaveBeenCalled()
-    expect(stubs.loops).toHaveLength(0)
+    expect(stubs.loops).toHaveLength(1)
+    expect(stubs.loops[0].dispose).toHaveBeenCalled()
   })
 
   it('lets go of a renderer that was still starting when the try-on was closed', async () => {
