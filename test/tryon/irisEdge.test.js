@@ -62,6 +62,12 @@ describe('fitIris', () => {
     expect(fitIris(eye({ white: 72, iris: 70, limbus: 70, glint: false }), { x: 80, y: 55, diameter: 30 })).toBeNull()
   })
 
+  // The circle it stops on is then the smallest or largest it may try, not an edge:
+  // on portraits of real people these were the readings 20% and more out.
+  it.each([1.35, 0.8])('refuses when the edge lies outside the search, guess %f times the real width', (wrong) => {
+    expect(fitIris(eye(), { x: 80, y: 55, diameter: 30 * wrong })).toBeNull()
+  })
+
   it('refuses a guess that runs off the picture', () => {
     expect(fitIris(eye(), { x: 5, y: 55, diameter: 30 })).toBeNull()
   })
