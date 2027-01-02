@@ -147,6 +147,11 @@ describe('the switch', () => {
     expect(embed).toMatch(/{% if block\.settings\.show_on_collections and request\.page_type == 'collection' %}\s*{% render 'tryon_collection'/)
   })
 
+  it.each(['tryon_embed', 'tryon_button'])('%s keeps to the 6 headings and notes Shopify accepts', (block) => {
+    const { settings } = JSON.parse(read(`blocks/${block}.liquid`).match(/{% schema %}([\s\S]*?){% endschema %}/)[1])
+    expect(settings.filter(({ type }) => type === 'header' || type === 'paragraph').length).toBeLessThanOrEqual(6)
+  })
+
   it('renders what the script looks for', () => {
     for (const part of ['id="ar-tryon-collection"', 'data-products-url=', 'data-engine-url=', 'data-page-url=', '<template>', 'ar-tryon--card', "'tryon-collection.js' | asset_url"]) {
       expect(collection).toContain(part)
