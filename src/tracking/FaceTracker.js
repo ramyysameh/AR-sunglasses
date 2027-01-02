@@ -23,11 +23,6 @@ const RESTART_DELAYS_MS = [0, 1000, 3000]
 // Replacements per session. A phone that keeps taking them away is out of memory.
 const MAX_RESTARTS = 4
 
-// Windows turns the GPU tracker's programs into Direct3D ones on their first run,
-// with the page frozen: 6-9 s on a laptop, where the CPU tracker answers in 0.2 s.
-// The CPU one is less smooth afterwards (43 ms a frame against 19-30).
-const gpuStartsSlowly = () => typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent)
-
 const NO_FACE = Object.freeze({ faceLandmarks: [], facialTransformationMatrixes: [] })
 
 /**
@@ -83,16 +78,6 @@ function createFrameCopier() {
   }
 }
 
-/** Runs a tracker once on a blank picture. */
-function runOnce(landmarker, delegate) {
-  const blank = document.createElement('canvas')
-  blank.width = blank.height = 256
-  const context = blank.getContext('2d')
-  context.fillRect(0, 0, 256, 256)
-  // Timestamps must keep increasing, so stay behind any camera frame.
-  landmarker?.detectForVideo(delegate === 'CPU' ? context.getImageData(0, 0, 256, 256) : blank, performance.now() - 1)
-}
-
 /** Closing a tracker without a graphics context may throw; it is gone either way. */
 function closeQuietly(landmarker) {
   try {
@@ -133,42 +118,12 @@ export class FaceTracker {
 
   async init() {
     try {
-      if (gpuStartsSlowly()) {
-        this.delegate = 'CPU'
-        this._copyFrame ??= createFrameCopier()
-      }
-      this.faceLandmarker = await this._createLandmarker(this.delegate)
+      this.faceLandmarker = await this._createLandmarker('GPU')
     } catch (error) {
       // Files that did not arrive have a message of their own.
       throw error instanceof TryOnError ? error : graphicsError(error)
     }
     return this
-  }
-
-  /**
-   * Swaps a tracker that was started on the CPU for quickness for the smoother
-   * GPU one. Its first run freezes the page, so that happens only while the
-   * try-on is closed. Whatever goes wrong, the CPU tracker carries on.
-   * @param {() => boolean} stillClosed
-   */
-  async upgrade(stillClosed) {
-    if (this.delegate !== 'CPU' || this._disposed || !stillClosed()) return
-    let gpu
-    try {
-      gpu = await this._createLandmarker('GPU')
-      if (this._disposed || !stillClosed()) {
-        closeQuietly(gpu)
-        return
-      }
-      runOnce(gpu, 'GPU')
-    } catch (error) {
-      console.warn('Staying on the CPU face tracker:', error)
-      closeQuietly(gpu)
-      return
-    }
-    closeQuietly(this.faceLandmarker)
-    this.faceLandmarker = gpu
-    this.delegate = 'GPU'
   }
 
   async _createLandmarker(delegate) {
@@ -305,7 +260,11 @@ export class FaceTracker {
    */
   warmUp() {
     try {
-      runOnce(this.faceLandmarker, this.delegate)
+      const blank = document.createElement('canvas')
+      blank.width = blank.height = 256
+      blank.getContext('2d').fillRect(0, 0, 256, 256)
+      // Timestamps must keep increasing, so stay behind any camera frame.
+      this.faceLandmarker?.detectForVideo(blank, performance.now() - 1)
     } catch (error) {
       console.warn('Face tracker warm-up skipped:', error)
     }

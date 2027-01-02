@@ -21,9 +21,6 @@ import { whenVisible } from '../../support/whenVisible.js'
 const FIRST_PICTURE_MS = 15_000
 /** A camera that stops again this soon after being restarted is not restarted again. */
 const CAMERA_RELAPSE_MS = 30_000
-// The swap to the GPU tracker freezes the try-on for seconds. Someone who opens
-// it does so early on, so wait until that has become unlikely.
-const TRACKER_UPGRADE_AFTER_MS = 20_000
 
 function stopStream(stream) {
   stream?.getTracks?.().forEach((track) => track.stop())
@@ -67,7 +64,6 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     this.debugEnabled = false
     this._prepared = null
     this._trackerReady = null
-    this._opened = false
     this._prepareFailed = false
     this._abandoned = false
     this._running = false
@@ -125,12 +121,7 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     // Everything that does not need the camera is done without waiting for it,
     // while the try-on is still closed on the product page.
     this._prepared = this._prepare({ skuKeyReady, modelDownload, glassesReady, trackerReady })
-    this._prepared.then(
-      () => {
-        setTimeout(() => this.faceTracker.upgrade(() => !this._opened), TRACKER_UPGRADE_AFTER_MS)
-      },
-      () => { this._prepareFailed = true },
-    )
+    this._prepared.catch(() => { this._prepareFailed = true })
     return this.resume()
   }
 
@@ -148,7 +139,7 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
     this._setLoading('Starting camera...')
     // The camera waits until the shopper opens the try-on. If the preparation
     // has already failed by then, it ends here, without a pointless prompt.
-    const shown = whenShown().then(() => { this._opened = true })
+    const shown = whenShown()
     try {
       await Promise.race([shown, this._prepared.then(() => shown)])
       await this._startCamera()

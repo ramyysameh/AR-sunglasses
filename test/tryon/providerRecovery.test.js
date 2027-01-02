@@ -8,7 +8,7 @@ vi.mock('../../src/support/watchCamera.js', () => ({
 }))
 vi.mock('../../src/tracking/FaceTracker.js', () => ({
   FaceTracker: class {
-    constructor(on) { this.on = on; this.dispose = vi.fn(); this.warmUp = vi.fn(); this.upgrade = vi.fn(); stubs.tracker = this }
+    constructor(on) { this.on = on; this.dispose = vi.fn(); this.warmUp = vi.fn(); stubs.tracker = this }
     async init() { return this }
   },
 }))

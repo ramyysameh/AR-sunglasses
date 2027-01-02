@@ -11,7 +11,6 @@ vi.mock('../../src/tracking/FaceTracker.js', () => ({
     constructor() {
       this.dispose = vi.fn()
       this.warmUp = vi.fn()
-      this.upgrade = vi.fn()
       this.init = vi.fn(() => new Promise((resolve, reject) => { this.release = () => resolve(this); this.fail = reject }))
       stubs.trackers.push(this)
     }
@@ -77,7 +76,6 @@ const element = () => ({ style: {}, addEventListener: vi.fn() })
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 beforeEach(() => {
-  vi.useRealTimers()
   stubs.trackers.length = 0
   stubs.loops.length = 0
   stubs.onLoopInit = null
@@ -163,27 +161,6 @@ describe('MediaPipeThreeProvider.init ordering', () => {
     await flush()
     stubs.trackers[0].fail(new Error('no tracker'))
     expect(await Promise.race([outcome, flush().then(() => 'still waiting')])).toBe('no tracker')
-  })
-
-  it('upgrades the tracker only after a long browse, and only while the try-on is still closed', async () => {
-    const opened = deferred()
-    stubs.shown = opened.promise
-    const provider = providerWithCamera({ promise: Promise.resolve() })
-    const ready = provider.init({}, { video: element(), canvas: element(), defaultSkuKey: 'sunglasses' })
-    await flush()
-    expect(stubs.trackers[0].upgrade).not.toHaveBeenCalled()
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    stubs.trackers[0].release()
-    await provider._prepared
-    vi.advanceTimersByTime(19_000)
-    expect(stubs.trackers[0].upgrade).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(1_000)
-    expect(stubs.trackers[0].upgrade).toHaveBeenCalledTimes(1)
-    const [stillClosed] = stubs.trackers[0].upgrade.mock.calls[0]
-    expect(stillClosed()).toBe(true)
-    opened.resolve()
-    await ready
-    expect(stillClosed()).toBe(false)
   })
 
   it('tells the shopper in plain words when the 3D graphics cannot start', async () => {
