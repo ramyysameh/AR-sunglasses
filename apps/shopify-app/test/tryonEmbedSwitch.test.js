@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
+import { tryonCore } from './helpers/tryonCore.js'
 
 // The app embed is the store's on/off switch: a block placed in a template must
 // not show its button unless the embed is on. That contract lives in CSS split
 // across two files, so check both halves stay in step.
 const read = (path) => readFileSync(new URL(`../extensions/tryon-button/${path}`, import.meta.url), 'utf8')
-const core = read('snippets/tryon_core.liquid')
+const core = tryonCore
 const embed = read('blocks/tryon_embed.liquid')
 
 const BLOCK_ROOT = '.ar-tryon[data-ar-tryon-placement="block"]:not([data-ar-tryon-design-mode])'

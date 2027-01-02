@@ -2,13 +2,14 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { tryonCore } from './helpers/tryonCore.js'
 
 // The "See your design" button in the theme snippet (tryon_core.liquid): how
 // it is gated, what the iframe is given, and the storefront script's part
 // (load engrave-cart.js, keep the designer on the selected variant).
 
 const EXT = join(process.cwd(), 'extensions/tryon-button')
-const liquid = readFileSync(join(EXT, 'snippets/tryon_core.liquid'), 'utf8')
+const liquid = tryonCore
 const scriptBody = liquid.slice(liquid.indexOf('<script>') + '<script>'.length, liquid.indexOf('</script>'))
 const APP = 'https://ar-sunglasses-tryon.vercel.app'
 const SHOP = 'luly.myshopify.com'

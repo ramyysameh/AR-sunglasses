@@ -1,13 +1,10 @@
-import { readFileSync } from 'node:fs'
 import { describe, it, expect, vi } from 'vitest'
+import { tryonCore } from './helpers/tryonCore.js'
 
 // The shipped block script, extracted from the Liquid rather than retyped, so
 // this exercises exactly what merchants get. The script region contains no
 // Liquid tags, so it is valid JS as-is.
-const liquid = readFileSync(
-  new URL('../extensions/tryon-button/snippets/tryon_core.liquid', import.meta.url),
-  'utf8',
-)
+const liquid = tryonCore
 const scriptBody = liquid.slice(
   liquid.indexOf('<script>') + '<script>'.length,
   liquid.indexOf('</script>'),

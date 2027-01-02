@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
+import { tryonCore } from './helpers/tryonCore.js'
 
 // The shipped storefront script, run against a fake page (as in tryonWindowCart.test.js).
-const liquid = readFileSync(new URL('../extensions/tryon-button/snippets/tryon_core.liquid', import.meta.url), 'utf8')
+const liquid = tryonCore
 const scriptBody = liquid.slice(liquid.indexOf('<script>') + '<script>'.length, liquid.indexOf('</script>'))
 class Element {}
 class HTMLButtonElement {}
