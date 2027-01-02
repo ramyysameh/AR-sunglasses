@@ -403,4 +403,18 @@ describe('ModelPicker (assets shaped like the Models route loader)', () => {
     expect(html).toContain('accessibilityLabel="Reset size for Pelmo black"')
     expect(html).not.toContain('accessibilityLabel="Reset size for aviator.glb"')
   })
+
+  it('gives every card a Frame width box, filled only where a width was saved', () => {
+    routeState.loaderData.assets[0].frameWidthMm = 130
+    const html = renderToStaticMarkup(React.createElement(Models))
+    const boxes = html.match(/<s-number-field[^>]*>/g)
+
+    expect(boxes).toHaveLength(2)
+    expect(boxes[0]).toContain('label="Frame width"')
+    expect(boxes[0]).toContain('suffix="mm"')
+    expect(boxes[0]).toContain('value="130"')
+    expect(boxes[0]).toContain('details="Shown 10% smaller than a typical 145 mm frame."')
+    expect(boxes[1]).toContain('value=""')
+    expect(boxes[1]).toContain('details="Optional.')
+  })
 })
