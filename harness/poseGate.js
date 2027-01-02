@@ -194,8 +194,8 @@ async function registerModel(modelUrl) {
 async function registerFit(fitUrl) {
   const r = await fetch(fitUrl, { cache: 'no-store' })
   if (!r.ok) throw new Error(`fit ${fitUrl}: ${r.status}`)
-  const { fitMetadata, modelUrl, sizeMultiplier } = await r.json()
-  return registerRuntimeGlassesConfig('gate-model', toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier }))
+  const { fitMetadata, modelUrl, sizeMultiplier, frameWidthMm } = await r.json()
+  return registerRuntimeGlassesConfig('gate-model', toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier, frameWidthMm }))
 }
 
 async function buildEngine(W, H, fovDeg) {

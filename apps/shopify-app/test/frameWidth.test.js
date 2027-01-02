@@ -69,6 +69,15 @@ describe('saving a frame width', () => {
 })
 
 describe('serving a frame width to the try-on window', () => {
+  // The real-size test mode needs the width itself; everyone else must be served
+  // exactly what they were before the width existed.
+  it('sends the width itself only when one is typed', async () => {
+    expect(await getTryonConfig(prisma, SHOP, 'p')).toEqual({ modelUrl: '/models/mine.glb', fitMetadata: {}, sizeMultiplier: 1.2 })
+    await save('130')
+    expect((await getTryonConfig(prisma, SHOP, 'p')).frameWidthMm).toBe(130)
+    expect((await registerModelByUrl(prisma, state.rows[0].sourceUrl, SHOP)).frameWidthMm).toBe(130)
+  })
+
   it('puts it into the size of a mapped product', async () => {
     expect((await getTryonConfig(prisma, SHOP, 'p')).sizeMultiplier).toBe(1.2)
     await save('130')

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { coverNDC } from './coverMap.js'
 import { EYE_CORNER_LANDMARKS, SteadyNasion } from './steadyNasion.js'
 import { PupillaryDistanceEstimator, irisPdSample, trueSizeScale } from './pupillaryDistance.js'
+import { IrisReader } from './irisEdge.js'
 
 const DEFAULT_MIN_DEPTH = -1.8
 const DEFAULT_MAX_DEPTH = -0.22
@@ -55,8 +56,10 @@ function occluderDepthScale() {
 // double the noise gain doing it), so clamp and let the hold below carry it.
 const MAX_YAW_DEPTH_CORRECTION = Math.PI / 3 // 60 degrees
 
-/** Frame widths a model in real metres can have; outside, it keeps the fit. */
-const TRUE_SIZE_FRAME_WIDTH_M = { min: 0.1, max: 0.18 }
+/** How far the measured eyes may stretch a real-size frame: rejects a broken reading only. */
+const REAL_SIZE_SCALE_LIMITS = { min: 0.6, max: 1.6 }
+/** Once the PD is known, how often to keep checking it: reading both eyes costs ~2 ms. */
+const PD_RECHECK_FRAMES = 10
 // Where landmark 168 is trusted to teach the nasion's offset from the eye
 // corners: facing the camera. Pitch is looser than yaw because MediaPipe reads a
 // level head ~5 degrees pitched, and the offset is learned in that same frame.
@@ -325,38 +328,54 @@ export class FaceFitSolver {
       new URLSearchParams(window.location.search).get('steadynasion') === '1'
     )
     this._steadyNasion = steadyNasionOn ? new SteadyNasion() : null
-    // OFF by default; ?truesize=1 turns it on. Shipped on, frames read too big on
-    // real faces -- 12-23% larger than the face fit -- so the face fit is back as
-    // the default while true size is compared on a phone.
+    // OFF by default; ?truesize=1 turns it on. Shipped on in 2026-10, frames read
+    // 12-23% too big: it trusted the width in each model file, which is ~149 mm
+    // whatever the real frame is, and the tracker's iris, which reads wide. It now
+    // needs the merchant's typed width and measures the iris in the picture; it
+    // stays off until that has been checked on real people.
     const trueSizeOn = options.trueSize === true || (
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('truesize') === '1'
     )
     this._pd = trueSizeOn ? new PupillaryDistanceEstimator() : null
+    this._irisReader = options.irisReader ?? new IrisReader()
+    this._pdFrames = 0
   }
 
-  /** Feeds this frame to the PD estimate and returns the current estimate. */
+  /**
+   * Whether this model is drawn at its real size: the test mode is on and the
+   * merchant typed the frame's width. Everything else keeps the face fit.
+   */
+  drawsRealSize(modelConfig) {
+    return Boolean(this._pd) && modelConfig?.frameWidthMm > 0
+  }
+
   /**
    * Feeds one tracked frame to the PD estimate. Called from solve() AND while the
    * face scan is still running (RenderLoop does not solve then): a shopper faces
    * the camera at the start, which is exactly the stretch the scan consumes --
    * sampling only once it finished left the kling12 reel with 5 PD samples from
    * its whole frontal opening.
+   *
+   * `video` is the picture the landmarks came from; without it (the same camera
+   * frame drawn twice) there is nothing new to measure.
    */
-  observeFace({ landmarks, faceMatrix, camera } = {}) {
-    if (!this._pd || !faceMatrix) return
+  observeFace({ landmarks, faceMatrix, camera, video } = {}) {
+    if (!this._pd || !faceMatrix || !video) return
+    this._pdFrames += 1
+    if (this._pdFrames % PD_RECHECK_FRAMES && this._pd.estimate().converged) return
     const headEuler = new THREE.Euler().setFromQuaternion(decomposeMatrix(faceMatrix).quaternion, 'YXZ')
     this._pd.add(irisPdSample(landmarks, camera?._videoW, camera?._videoH, {
       yawDeg: THREE.MathUtils.radToDeg(headEuler.y),
       pitchDeg: THREE.MathUtils.radToDeg(headEuler.x),
-    }))
+    }, (guess) => this._irisReader.read(video, guess)))
   }
 
   /**
-   * @param {{ pose?: any, landmarks?: any, faceMatrix?: any, scanProfile?: any, skuFitMetadata?: any, camera?: any }} [input]
+   * @param {{ pose?: any, landmarks?: any, faceMatrix?: any, scanProfile?: any, skuFitMetadata?: any, camera?: any, video?: any }} [input]
    */
-  solve({ pose, landmarks, faceMatrix, scanProfile, skuFitMetadata, camera } = {}) {
-    this.observeFace({ landmarks, faceMatrix, camera })
+  solve({ pose, landmarks, faceMatrix, scanProfile, skuFitMetadata, camera, video } = {}) {
+    this.observeFace({ landmarks, faceMatrix, camera, video })
     if (!pose?.anchorPoints || !faceMatrix || !scanProfile?.isReady) {
       return null
     }
@@ -576,14 +595,11 @@ export class FaceFitSolver {
 
     // TRUE SIZE: the frame at its physical width against the wearer's measured PD
     // (see pupillaryDistance.js), instead of stretched to the face's temple span.
-    // Only for frames whose size was AUTHORED: in real metres (a width outside a
-    // real frame's range means some other unit) and not rescaled by calibration
-    // -- a model it had to rescale was set to a canonical 145 mm, a guess that
-    // would show every such frame as large on a small face. Those keep the fit.
+    // The physical width is the one the merchant typed, never the file's: AI-made
+    // files are all built ~145 mm wide, whatever the real frame measures.
     const pd = this._pd ? this._pd.estimate() : null
-    const physicalFrame = naturalFrameWidth >= TRUE_SIZE_FRAME_WIDTH_M.min &&
-      naturalFrameWidth <= TRUE_SIZE_FRAME_WIDTH_M.max &&
-      (skuFitMetadata?.modelScale ?? 1) === 1
+    const realSize = this.drawsRealSize(skuFitMetadata)
+    const realWidthRatio = realSize ? skuFitMetadata.frameWidthMm / 1000 / naturalFrameWidth : 1
     // The eyes as the scene places them: each iris at its own depth, by the same
     // mapping the nose anchor uses, so the frame is sized in the space it is drawn in.
     const irisDepthScale = landmarkDepthToMetres(camera, baseDepth)
@@ -591,11 +607,14 @@ export class FaceFitSolver {
       anchorToWorld(pose.anchorPoints?.leftIris, camera, baseDepth, irisDepthScale),
       anchorToWorld(pose.anchorPoints?.rightIris, camera, baseDepth, irisDepthScale),
     )
-    const fittedScale = pd && physicalFrame && sceneEyeSpacing > 0
-      ? trueSizeScale(sceneEyeSpacing, pd.pdMm) * skuScale
+    const fittedScale = realSize && sceneEyeSpacing > 0
+      ? trueSizeScale(sceneEyeSpacing, pd.pdMm) * realWidthRatio
       : faceFitScale
 
-    const limits = skuFitMetadata?.scaleLimits ?? { min: 0.85, max: 1.25 }
+    // The model's own limits are about its file's size, which real size ignores.
+    const limits = realSize
+      ? { min: REAL_SIZE_SCALE_LIMITS.min * realWidthRatio, max: REAL_SIZE_SCALE_LIMITS.max * realWidthRatio }
+      : skuFitMetadata?.scaleLimits ?? { min: 0.85, max: 1.25 }
     const scale = THREE.MathUtils.clamp(fittedScale, limits.min, limits.max)
     // Surfaced so a binding clamp is visible rather than silent. A frame sitting
     // exactly on its ceiling looks like a confident fit in the HUD and is really

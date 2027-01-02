@@ -9,7 +9,7 @@ function isValidPayload(payload) {
 /**
  * Requests a product's try-on config.
  * @param {string} url
- * @returns {Promise<{ modelUrl: string, fitMetadata: object, sizeMultiplier?: number }>}
+ * @returns {Promise<{ modelUrl: string, fitMetadata: object, sizeMultiplier?: number, frameWidthMm?: number }>}
  * @throws {import('../support/glassesRequest.js').GlassesUnavailableError}
  */
 export function fetchTryonConfig(url) {

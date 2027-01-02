@@ -1,8 +1,8 @@
-import { servedModelSize } from './modelSize'
+import { servedSize } from './modelSize'
 
 // Pure lookup: resolve a (shop, productId) to the try-on config the engine needs.
-// Returns { modelUrl, fitMetadata, sizeMultiplier } for a mapped product, or
-// null when unmapped. sizeMultiplier is the merchant's per-model size from the
+// Returns { modelUrl, fitMetadata, sizeMultiplier, frameWidthMm? } for a mapped
+// product, or null when unmapped. sizeMultiplier is the merchant's per-model size from the
 // Models page (slider and frame width together); the engine multiplies it into
 // the fitted scale.
 export async function getTryonConfig(prisma, shop, productId) {
@@ -14,7 +14,7 @@ export async function getTryonConfig(prisma, shop, productId) {
   return {
     modelUrl: `/models/${mapping.modelAsset.id}.glb`,
     fitMetadata: mapping.modelAsset.fitMetadata,
-    sizeMultiplier: servedModelSize(mapping.modelAsset),
+    ...servedSize(mapping.modelAsset),
   }
 }
 

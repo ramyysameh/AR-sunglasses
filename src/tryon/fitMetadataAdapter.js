@@ -44,7 +44,7 @@ function bridgePivotFor(fitMetadata) {
   }
 }
 
-export function toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier } = {}) {
+export function toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier, frameWidthMm } = {}) {
   return {
     modelUrl,
     frameWidthMeters: fitMetadata.frameWidthMeters,
@@ -64,5 +64,8 @@ export function toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier } = 
     // output, so it travels beside fitMetadata rather than inside it. Anything
     // that is not a positive number (an older server, a bad value) means 1.
     sizeMultiplier: Number.isFinite(sizeMultiplier) && sizeMultiplier > 0 ? sizeMultiplier : 1,
+    // The real frame's width, when the merchant typed it. Only the real-size test
+    // mode reads it; sizeMultiplier already carries it for the normal fit.
+    frameWidthMm: Number.isFinite(frameWidthMm) && frameWidthMm > 0 ? frameWidthMm : null,
   }
 }

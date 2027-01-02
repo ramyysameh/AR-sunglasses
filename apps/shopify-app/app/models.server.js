@@ -2,7 +2,7 @@ import { calibrateUpload } from './calibration.server.js'
 import { saveModelGlb, readModelGlb, deleteModelGlb } from './storage.server.js'
 import { fetchRemoteGlb, assertAllowedGlbUrl, storeNumberOf, MAX_GLB_BYTES } from './remoteGlb.server.js'
 import { tagged } from './errors.server.js'
-import { servedModelSize } from './modelSize.js'
+import { servedSize } from './modelSize.js'
 
 // Task 5 core pipeline (HTTP-free, so it's testable without the admin UI):
 // calibrate the uploaded GLB via A1, store the normalized bytes, and persist a
@@ -197,7 +197,7 @@ export async function registerModelByUrl(prisma, url, shop, getShopGid) {
     return {
       modelUrl: `/models/${existing.id}.glb`,
       fitMetadata: existing.fitMetadata,
-      sizeMultiplier: servedModelSize(existing),
+      ...servedSize(existing),
     }
   }
 
@@ -237,6 +237,6 @@ export async function registerModelByUrl(prisma, url, shop, getShopGid) {
   return {
     modelUrl: `/models/${asset.id}.glb`,
     fitMetadata: asset.fitMetadata,
-    sizeMultiplier: servedModelSize(asset),
+    ...servedSize(asset),
   }
 }

@@ -30,7 +30,8 @@ export const PD_RANGE_MM = { min: 52, max: 76 }
 
 export const PD_MAX_SAMPLES = 90
 export const PD_MIN_SAMPLES = 30
-export const PD_CONVERGED_IQR_MM = 3
+// 4, not 3: read off the picture, a smiling (squinting) test face spread 3-4 mm.
+export const PD_CONVERGED_IQR_MM = 4
 
 /** Gates on the frame a sample is taken from. */
 export const PD_MAX_YAW_DEG = 10
@@ -39,8 +40,8 @@ export const PD_MAX_YAW_DEG = 10
 export const PD_MAX_PITCH_DEG = 15
 /** Eyelid aperture / eye width below which the eye is closing. */
 export const PD_MIN_EYE_OPEN = 0.15
-/** Smallest iris worth measuring, px: below it one pixel is ~10% of the reading. */
-export const PD_MIN_IRIS_PX = 9
+/** Smallest iris worth measuring, px: the smallest the edge fit was tested on. */
+export const PD_MIN_IRIS_PX = 14
 /** The two iris diameters may differ by at most this fraction. */
 export const PD_MAX_IRIS_MISMATCH = 0.12
 
@@ -54,9 +55,12 @@ const RIGHT = { center: 473, ringH: [474, 476], corners: [362, 263], lids: [386,
  * @param {number} width video width, px
  * @param {number} height video height, px
  * @param {{yawDeg?: number, pitchDeg?: number}} [pose] head angles, degrees
+ * @param {(guess: {x: number, y: number, diameter: number}) => number | null} [measure]
+ *   the iris width in the picture (irisEdge.js); without it the tracker's own,
+ *   which reads up to 10% too wide
  * @returns {{pdMm: number} | {rejected: string}}
  */
-export function irisPdSample(landmarks, width, height, pose = {}) {
+export function irisPdSample(landmarks, width, height, pose = {}, measure) {
   if (!Array.isArray(landmarks) || landmarks.length < 478 || !(width > 0) || !(height > 0)) {
     return { rejected: 'no-iris-landmarks' }
   }
@@ -74,9 +78,14 @@ export function irisPdSample(landmarks, width, height, pose = {}) {
     const open = dist(...eye.lids) / Math.max(dist(...eye.corners), 1e-6)
     if (open < PD_MIN_EYE_OPEN) return { rejected: 'eye-closing' }
   }
-  const irisL = dist(...LEFT.ringH)
-  const irisR = dist(...RIGHT.ringH)
+  let irisL = dist(...LEFT.ringH)
+  let irisR = dist(...RIGHT.ringH)
   if (Math.min(irisL, irisR) < PD_MIN_IRIS_PX) return { rejected: 'iris-too-small' }
+  if (measure) {
+    irisL = measure({ ...px(LEFT.center), diameter: irisL })
+    irisR = measure({ ...px(RIGHT.center), diameter: irisR })
+    if (!irisL || !irisR) return { rejected: 'iris-edge-unclear' }
+  }
   if (Math.abs(irisL - irisR) / Math.max(irisL, irisR) > PD_MAX_IRIS_MISMATCH) {
     return { rejected: 'iris-mismatch' }
   }
