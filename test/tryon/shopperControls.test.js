@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LANGUAGES, useLanguage } from '../../src/support/language.js'
 import { createShopperControls } from '../../src/ui/shopperControls.js'
 
 const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve() }
@@ -139,5 +140,24 @@ describe('add to cart', () => {
     const { win, controls } = setup({ embedded: false })
     controls.show()
     expect(win.postMessage).not.toHaveBeenCalled()
+  })
+})
+
+describe('in the store’s language', () => {
+  const inFrench = { documentElement: {}, body: { querySelectorAll: () => [] } }
+  beforeEach(() => useLanguage('fr', inFrench))
+  afterEach(() => useLanguage('en', inFrench))
+
+  it('names its buttons and messages, and passes on the store’s own message', async () => {
+    const { els, controls, fromPage } = setup()
+    controls.show()
+    await els['take-photo'].click()
+    expect(els['photo-save'].textContent).toBe(LANGUAGES.fr['Save photo'])
+    fromPage({ type: 'ar-tryon:cart' })
+    fromPage({ type: 'ar-tryon:added', ok: false, message: 'Stock épuisé' })
+    expect(els.notice.textContent).toBe('Stock épuisé')
+    fromPage({ type: 'ar-tryon:added', ok: true })
+    expect(els['add-to-cart'].textContent).toBe(LANGUAGES.fr['View cart'])
+    expect(els.notice.textContent).toBe(LANGUAGES.fr['Added to your cart.'])
   })
 })

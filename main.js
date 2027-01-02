@@ -8,6 +8,7 @@ import { applyPreviewLayout } from './src/tryon/previewLayout.js'
 import { fetchTryonConfig } from './src/tryon/tryonConfigRequest.js'
 import { createFailureReporter } from './src/support/failureReport.js'
 import { toShopperError } from './src/support/tryOnError.js'
+import { pickLanguage, t, useLanguage } from './src/support/language.js'
 import { createShopperControls } from './src/ui/shopperControls.js'
 
 const video = document.getElementById('camera-feed')
@@ -25,6 +26,7 @@ const fitFile = params.get('fit') || undefined
 const src = params.get('src') || undefined
 const previewToken = params.get('pt') || undefined
 
+useLanguage(pickLanguage(params.get('lang'), navigator.languages), document)
 applyPreviewLayout(params, document.body)
 const reportFailure = createFailureReporter({ shop, src })
 
@@ -159,7 +161,7 @@ function setLoading(message, { isError = false, onRetry = null } = {}) {
     return
   }
 
-  loadingEl.textContent = message
+  loadingEl.textContent = t(message)
   loadingEl.classList.toggle('is-error', isError)
   loadingEl.style.display = message ? 'flex' : 'none'
 
@@ -167,7 +169,7 @@ function setLoading(message, { isError = false, onRetry = null } = {}) {
     const retryBtn = document.createElement('button')
     retryBtn.type = 'button'
     retryBtn.className = 'retry-btn'
-    retryBtn.textContent = 'Try again'
+    retryBtn.textContent = t('Try again')
     retryBtn.addEventListener('click', onRetry, { once: true })
     loadingEl.appendChild(retryBtn)
   }

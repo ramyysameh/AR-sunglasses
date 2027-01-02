@@ -1,0 +1,11 @@
+{
+  "engrave": {
+    "open": "Voir votre création",
+    "dialog_label": "Créez votre gravure",
+    "close": "Fermer l’outil de gravure"
+  },
+  "tryon": {
+    "dialog_label": "Essayage virtuel de lunettes",
+    "close": "Fermer l’essayage"
+  }
+}
