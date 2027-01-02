@@ -50,10 +50,10 @@ async function resolveRemoteSkuKey() {
 
   const srcParam = src ? `&src=${encodeURIComponent(src)}` : ''
   const ptParam = previewToken ? `&pt=${encodeURIComponent(previewToken)}` : ''
-  const { fitMetadata, modelUrl, sizeMultiplier } = await fetchTryonConfig(
+  const { fitMetadata, modelUrl, sizeMultiplier, frameWidthMm } = await fetchTryonConfig(
     `/api/tryon-config?shop=${encodeURIComponent(shop)}&productId=${encodeURIComponent(productId)}${srcParam}${ptParam}`,
   )
-  const engineModelConfig = toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier })
+  const engineModelConfig = toEngineModelConfig(fitMetadata, modelUrl, { sizeMultiplier, frameWidthMm })
   return registerRuntimeGlassesConfig(REMOTE_SKU_KEY, engineModelConfig)
 }
 
@@ -75,7 +75,7 @@ async function resolveBlockModelKey() {
       throw new Error(`register-model request failed with status ${response.status}`)
     }
 
-    const { fitMetadata, modelUrl: servedUrl, sizeMultiplier } = await response.json()
+    const { fitMetadata, modelUrl: servedUrl, sizeMultiplier, frameWidthMm } = await response.json()
     const isValidPayload = Boolean(servedUrl) &&
       fitMetadata &&
       typeof fitMetadata === 'object' &&
@@ -88,7 +88,7 @@ async function resolveBlockModelKey() {
       throw new Error('invalid register-model payload')
     }
 
-    const engineModelConfig = toEngineModelConfig(fitMetadata, servedUrl, { sizeMultiplier })
+    const engineModelConfig = toEngineModelConfig(fitMetadata, servedUrl, { sizeMultiplier, frameWidthMm })
     return registerRuntimeGlassesConfig(REMOTE_SKU_KEY, engineModelConfig)
   } catch (error) {
     console.warn('Falling back — could not register block model:', error)

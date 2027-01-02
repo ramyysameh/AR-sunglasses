@@ -556,7 +556,10 @@ export class RenderLoop {
       `scale    applied ${data.scale.toFixed(4)}  target ${data.raw.toFixed(4)}` +
       `${data.clamped ? `  WANTED ${Number(data.fittedRaw).toFixed(4)}` : ''}\n` +
       `depth z  ${data.z.toFixed(4)}  (more -neg = farther)\n` +
-      `fitQual  ${(data.quality ?? 0).toFixed(2)}`
+      `fitQual  ${(data.quality ?? 0).toFixed(2)}` +
+      // ?truesize=1: the measured eye distance, to hold against a prescription.
+      (!data.pd ? '' : `\neye dist ${data.pd.converged ? `${data.pd.pdMm.toFixed(1)} mm` : `measuring (${data.pd.samples})`}` +
+        `\nsize     ${this._drawsRealSize() ? `real, ${this.modelConfig.frameWidthMm} mm frame` : 'normal fit (no frame width typed)'}`)
   }
 
   _hideTrackedObjects(timestamp) {
@@ -841,7 +844,10 @@ export class RenderLoop {
   _smoothSolvedScale(targetScale) {
     const globalScale = Number.isFinite(scaleMultiplier) ? scaleMultiplier : 1
     const limits = this.modelConfig?.scaleLimits ?? { min: 0.85, max: 1.15 }
-    const clampedScale = THREE.MathUtils.clamp(targetScale * globalScale, limits.min, limits.max)
+    // At real size the solver has already applied the limits, moved by the real width.
+    const clampedScale = this._drawsRealSize()
+      ? targetScale
+      : THREE.MathUtils.clamp(targetScale * globalScale, limits.min, limits.max)
     const baseDamping = Number.isFinite(this.modelConfig?.fitDamping) ? this.modelConfig.fitDamping : 0.18
 
     // Every 2D face metric foreshortens with yaw, so the fitted size wobbles when
@@ -885,6 +891,11 @@ export class RenderLoop {
     return this.smoothedScale
   }
 
+  /** Real-size test mode (?truesize=1) with a typed frame width; see FaceFitSolver. */
+  _drawsRealSize() {
+    return Boolean(this.faceFitSolver?.drawsRealSize?.(this.modelConfig))
+  }
+
   _applyTransform(transform) {
     if (!this.glassesRoot || !transform) {
       return
@@ -905,8 +916,11 @@ export class RenderLoop {
     }
     const verticalOffset = this._urlVerticalOffset ?? this.modelConfig?.verticalOffset ?? 0
     // Applied after the fit solver's scaleLimits clamp, like ?gscale, so the
-    // merchant's per-model size is never silently swallowed by it.
-    const scale = transform.scale * this._glassesScaleMultiplier * resolveModelSizeMultiplier(this.modelConfig)
+    // merchant's per-model size is never silently swallowed by it. Neither
+    // applies at real size: adjusted, it would not be the real size any more.
+    const scale = this._drawsRealSize()
+      ? transform.scale
+      : transform.scale * this._glassesScaleMultiplier * resolveModelSizeMultiplier(this.modelConfig)
 
     this.glassesRoot.visible = this._applyGuardOpacity(this.guardOpacity ?? 1)
     this.glassesRoot.position.copy(transform.position)
@@ -1613,6 +1627,9 @@ export class RenderLoop {
 
       const scanState = this.localFaceScanner.update(pose)
       this.fitCalibrator.update(pose)
+      // The picture these landmarks came from, for measuring the eyes in it. A
+      // repeated draw of the same detection has nothing new to measure.
+      const freshVideo = this.faceTracker?.lastDetectionWasFresh !== false ? this.video : null
 
       if (!scanState.isReady) {
         const scanStateKey = `${scanState.activeStage}:${scanState.sampleCount}:${scanState.targetSamples}`
@@ -1624,7 +1641,7 @@ export class RenderLoop {
         if (this.contactShadow) this.contactShadow.visible = false
         this.faceOccluder?.hide?.()
         // The scan's frontal frames are the best ones for measuring the wearer's PD.
-        this.faceFitSolver?.observeFace?.({ landmarks, faceMatrix: pose.rawMatrix, camera: this.camera })
+        this.faceFitSolver?.observeFace?.({ landmarks, faceMatrix: pose.rawMatrix, camera: this.camera, video: freshVideo })
         this.hud?.update({
           calibrationReady: false,
           calibrationProgress: scanState.quality,
@@ -1657,6 +1674,7 @@ export class RenderLoop {
         scanProfile: scanState,
         skuFitMetadata: this.modelConfig,
         camera: this.camera,
+        video: freshVideo,
       })
 
       if (!fitSolution) {
@@ -1734,6 +1752,12 @@ export class RenderLoop {
         fitSolution.glassesTransform.quaternion.clone().invert(),
       )
       const occluderPivot = tunedPosition.clone()
+      // Sizes averaged on the assumed eye distance say nothing once it is measured.
+      if (fitSolution.pd?.converged && !this._pdKnown && this._drawsRealSize()) {
+        this._frontalScaleMean = null
+        this._frontalScaleCount = 0
+      }
+      this._pdKnown = Boolean(fitSolution.pd?.converged)
       const fitScale = this._smoothSolvedScale(fitSolution.glassesTransform.scale)
       // The solver pinned the nose saddle at ITS scale; the frame is drawn at
       // fitScale, held frontal through turns. Re-pin at the drawn one, or the
@@ -1750,6 +1774,7 @@ export class RenderLoop {
         clamped: fitSolution.scaleClamped,
         z: displayPos.z,
         quality: fitSolution.fitQuality,
+        pd: fitSolution.pd,
       })
       const transform = {
         position: framePos,

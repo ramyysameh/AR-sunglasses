@@ -58,6 +58,18 @@ describe('irisPdSample', () => {
     expect(irisPdSample(face({ pdPx: 300 }), W, H).rejected).toBe('implausible')
   })
 
+  it('uses the iris width measured in the picture over the tracker\'s', () => {
+    const seen = []
+    const sample = irisPdSample(face({ irisPx: [33, 33] }), W, H, {}, (guess) => { seen.push(guess); return 30 })
+    expect(sample.pdMm).toBeCloseTo((160 / 30) * IRIS_DIAMETER_MM, 6)
+    expect(seen).toHaveLength(2)
+    expect(seen[0]).toMatchObject({ x: expect.closeTo(560, 3), y: expect.closeTo(360, 3), diameter: expect.closeTo(33, 3) })
+  })
+
+  it('skips the frame when the picture shows no clear iris edge, rather than trusting the tracker', () => {
+    expect(irisPdSample(face(), W, H, {}, () => null).rejected).toBe('iris-edge-unclear')
+  })
+
   it('needs the iris landmarks', () => {
     expect(irisPdSample(face().slice(0, 468), W, H).rejected).toBe('no-iris-landmarks')
   })
@@ -94,7 +106,7 @@ describe('PupillaryDistanceEstimator', () => {
 
 describe('FaceFitSolver true size switch', () => {
   // Shipped on, frames read too big on real faces; the face fit is the default
-  // until true size has been judged on a phone.
+  // until true size has been checked on real people.
   it('keeps the face fit by default and measures PD only with trueSize: true (?truesize=1)', async () => {
     const { FaceFitSolver } = await import('../../src/fit/FaceFitSolver.js')
     expect(new FaceFitSolver()._pd).toBeNull()
@@ -104,12 +116,21 @@ describe('FaceFitSolver true size switch', () => {
   it('learns the PD from frames seen before the face scan finishes', async () => {
     const THREE = await import('three')
     const { FaceFitSolver } = await import('../../src/fit/FaceFitSolver.js')
-    const solver = new FaceFitSolver({ trueSize: true })
+    const video = {}
+    const solver = new FaceFitSolver({ trueSize: true, irisReader: { read: (from) => (from === video ? 32 : null) } })
     const camera = { _videoW: W, _videoH: H }
     const frontal = new THREE.Matrix4()
-    for (let i = 0; i < PD_MIN_SAMPLES; i += 1) solver.observeFace({ landmarks: face(), faceMatrix: frontal, camera })
+    for (let i = 0; i < PD_MIN_SAMPLES; i += 1) solver.observeFace({ landmarks: face(), faceMatrix: frontal, camera, video })
     expect(solver._pd.estimate()).toMatchObject({ converged: true })
-    expect(solver._pd.estimate().pdMm).toBeCloseTo((160 / 30) * IRIS_DIAMETER_MM, 6)
+    expect(solver._pd.estimate().pdMm).toBeCloseTo((160 / 32) * IRIS_DIAMETER_MM, 6)
+  })
+
+  it('does not count a camera frame that is drawn twice', async () => {
+    const THREE = await import('three')
+    const { FaceFitSolver } = await import('../../src/fit/FaceFitSolver.js')
+    const solver = new FaceFitSolver({ trueSize: true, irisReader: { read: () => 30 } })
+    solver.observeFace({ landmarks: face(), faceMatrix: new THREE.Matrix4(), camera: { _videoW: W, _videoH: H }, video: null })
+    expect(solver._pd.estimate().samples).toBe(0)
   })
 })
 

@@ -44,7 +44,7 @@ export function formatModelSize(value) {
 // a typed width sizes it against a typical frame instead. 145 mm is the width
 // calibration already assumes for an adult frame (CANONICAL_FRONT_WIDTH_M).
 // shortcut: compares frames, it does not measure the shopper, so this is not
-// real size; upgrade once the eye-distance measurement (?truesize=1) is right.
+// real size; upgrade once ?truesize=1 has been checked on real people.
 export const FRAME_WIDTH_MIN = 100
 export const FRAME_WIDTH_MAX = 180
 export const TYPICAL_FRAME_WIDTH = 145
@@ -68,6 +68,19 @@ export function parseFrameWidth(raw) {
  */
 export function servedModelSize({ sizeMultiplier, frameWidthMm }) {
   return frameWidthMm ? sizeMultiplier * (frameWidthMm / TYPICAL_FRAME_WIDTH) : sizeMultiplier
+}
+
+/**
+ * The size fields of a try-on config. The typed width travels along for the
+ * window's real-size test mode, and only when there is one, so a model without a
+ * width is served exactly as before.
+ * @param {{ sizeMultiplier?: number, frameWidthMm?: number | null }} asset
+ */
+export function servedSize(asset) {
+  return {
+    sizeMultiplier: servedModelSize(asset),
+    ...(asset.frameWidthMm ? { frameWidthMm: asset.frameWidthMm } : {}),
+  }
 }
 
 /** What a saved width does, in the merchant's words. */

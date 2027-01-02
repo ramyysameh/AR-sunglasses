@@ -37,6 +37,14 @@ describe('modelScale passthrough', () => {
   })
 })
 
+describe('frameWidthMm passthrough', () => {
+  it('carries a typed width, and nothing when none was typed', () => {
+    expect(toEngineModelConfig(fit, '/models/abc.glb', { frameWidthMm: 137 }).frameWidthMm).toBe(137)
+    expect(toEngineModelConfig(fit, '/models/abc.glb').frameWidthMm).toBeNull()
+    expect(toEngineModelConfig(fit, '/models/abc.glb', { frameWidthMm: '137' }).frameWidthMm).toBeNull()
+  })
+})
+
 describe('sizeMultiplier passthrough', () => {
   it("carries the merchant's per-model size from tryon-config", () => {
     expect(toEngineModelConfig(fit, '/models/abc.glb', { sizeMultiplier: 1.4 }).sizeMultiplier).toBe(1.4)
