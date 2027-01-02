@@ -46,6 +46,13 @@ describe.each(Object.keys(LANGUAGES))('%s', (code) => {
     expect(Object.keys(words).filter((text) => !texts.includes(text) && text !== 'Try again')).toEqual([])
   })
 
+  // Shoppers get the built copy in the repository, which `npm run build:engine` makes.
+  it('is in the built window', () => {
+    const dir = 'apps/shopify-app/public/tryon/assets/'
+    const built = readdirSync(dir).filter((name) => name.startsWith('main-') && name.endsWith('.js')).map((name) => readFileSync(dir + name, 'utf8')).join()
+    expect(Object.values(words).filter((text) => !built.includes(text))).toEqual([])
+  })
+
   it('names the “Try again” button as it is written on the button', () => {
     for (const [text, translated] of Object.entries(words)) {
       if (text.includes('“Try again”')) expect(translated).toContain(words['Try again'])
