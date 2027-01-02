@@ -9,6 +9,26 @@ describe('measureFrontWidth (band-aware)', () => {
     expect(measureFrontWidth(flared)).toBeCloseTo(FRAME_DEFAULTS.frameWidth, 3)
   })
 
+  // A ski-style shield: dense in the middle, its lens wrapping 27 mm back and
+  // spreading to 152 mm. It was recorded as 95 mm and drawn far too big.
+  const wrapped = (endHeight) => {
+    const ends = []
+    for (let i = 1; i <= 20; i += 1) {
+      const x = 0.0475 + (0.0285 * i) / 20
+      const z = -0.012 - (0.015 * i) / 20
+      for (const y of [0, -endHeight]) ends.push(-x, y, z, x, y, z)
+    }
+    return new Float32Array([...buildFramePositions({ frameWidth: 0.095 }), ...ends])
+  }
+
+  it('follows a front that wraps back past its densest part', () => {
+    expect(measureFrontWidth(wrapped(0.04))).toBeCloseTo(0.152, 3)
+  })
+
+  it('does not take thin arms that spread out behind the front for the front', () => {
+    expect(measureFrontWidth(wrapped(0.006))).toBeLessThan(0.1)
+  })
+
   it('accepts a precomputed band without re-segmenting', () => {
     const pos = buildFramePositions()
     const band = segmentFrontFrame(pos)

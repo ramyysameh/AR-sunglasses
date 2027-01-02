@@ -69,7 +69,41 @@ export function measureFrontWidth(positions, band = null) {
     }
   }
   const width = maxX - minX
-  return Number.isFinite(width) ? width : 0
+  return Number.isFinite(width) ? wrappedFrontWidth(positions, width, front.frontZMin) ?? width : 0
+}
+
+// How far back a wrapped front can reach, as a share of the model's width.
+const WRAP_DEPTH = 0.2
+// On 70 models the front was at most 11% wider than its densest slice, except on
+// seven wrapped shields: 17% to 61%.
+const WRAP_MIN_GROWTH = 1.15
+// What lies outside the slice, as a share of the front's height: 53% or more on
+// those shields, where it is lens. Arms are thin.
+const WRAP_MIN_HEIGHT = 0.4
+
+// The density cliff comes too early on a shield that wraps around the face: its
+// ends sit 15-30mm behind the middle, and the slice stops before them. One 153mm
+// frame measured 95mm, so it was drawn far too big. Returns null for other frames.
+function wrappedFrontWidth(positions, width, sliceRear) {
+  const { max, center, size } = computeBounds(positions)
+  if (size.x <= width * WRAP_MIN_GROWTH) return null
+  const from = max.z - size.x * WRAP_DEPTH
+  const front = { left: Infinity, right: -Infinity, low: Infinity, high: -Infinity }
+  const outside = { low: Infinity, high: -Infinity }
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y, z] = [positions[i], positions[i + 1], positions[i + 2]]
+    if (z < from) continue
+    front.left = Math.min(front.left, x)
+    front.right = Math.max(front.right, x)
+    front.low = Math.min(front.low, y)
+    front.high = Math.max(front.high, y)
+    if (z >= sliceRear || Math.abs(x - center.x) <= width / 2) continue
+    outside.low = Math.min(outside.low, y)
+    outside.high = Math.max(outside.high, y)
+  }
+  const wrapped = front.right - front.left
+  const isLens = outside.high - outside.low >= (front.high - front.low) * WRAP_MIN_HEIGHT
+  return wrapped > width * WRAP_MIN_GROWTH && isLens ? wrapped : null
 }
 
 // Hinges = the outermost front-slab vertex on each side. Certainty rises with how
