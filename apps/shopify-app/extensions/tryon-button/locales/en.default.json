@@ -3,5 +3,9 @@
     "open": "See your design",
     "dialog_label": "Design your engraving",
     "close": "Close the designer"
+  },
+  "tryon": {
+    "dialog_label": "Sunglasses virtual try-on",
+    "close": "Close try-on"
   }
 }

@@ -13,6 +13,7 @@ import { getGlassesConfig, getGlassesModelUrl } from '../../config/arConfig.js'
 import { TryOnEventEmitter } from '../TryOnEventEmitter.js'
 import { CameraError, describeCameraError } from '../../support/capabilities.js'
 import { TryOnError, graphicsError } from '../../support/tryOnError.js'
+import { t } from '../../support/language.js'
 import { watchCamera } from '../../support/watchCamera.js'
 import { whenShown } from '../../support/whenShown.js'
 import { whenVisible } from '../../support/whenVisible.js'
@@ -614,7 +615,7 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
 
   _setLoading(message) {
     if (this.loadingEl) {
-      this.loadingEl.textContent = message
+      this.loadingEl.textContent = t(message)
       this.loadingEl.style.display = message ? 'flex' : 'none'
     }
   }

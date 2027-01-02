@@ -14,6 +14,8 @@
  * theme extension) simply never gets the button.
  */
 
+import { t } from '../support/language.js'
+
 const PHOTO_NAME = 'my-try-on.jpg'
 const NOTICE_MS = 5000
 
@@ -42,7 +44,7 @@ export function createShopperControls({ win, capture }) {
 
   const say = (text) => {
     clearTimeout(noticeTimer)
-    notice.textContent = text
+    notice.textContent = t(text)
     if (text) noticeTimer = setTimeout(() => { notice.textContent = '' }, NOTICE_MS)
   }
   // '*': the store's address is not known here, and the messages say nothing.
@@ -59,7 +61,7 @@ export function createShopperControls({ win, capture }) {
       say('')
       file = new File([blob], PHOTO_NAME, { type: blob.type })
       photoImg.src = URL.createObjectURL(file)
-      saveBtn.textContent = canSharePhoto(win, file) ? 'Save or share' : 'Save photo'
+      saveBtn.textContent = t(canSharePhoto(win, file) ? 'Save or share' : 'Save photo')
       photo.showModal()
     } catch (error) {
       console.error('Photo failed:', error)
@@ -113,7 +115,7 @@ export function createShopperControls({ win, capture }) {
         cartBtn.disabled = false
         if (data.ok) {
           inCart = true
-          cartBtn.textContent = 'View cart'
+          cartBtn.textContent = t('View cart')
           say('Added to your cart.')
         } else if (data.error === 'incomplete') {
           say('Close this window and choose your options first.')

@@ -183,8 +183,8 @@
     <span>{{ button_label | escape }}</span>
   </a>
 
-  <dialog id="{{ dialog_id }}" class="ar-tryon__dialog" aria-label="Sunglasses virtual try-on">
-    <button class="ar-tryon__close" type="button" aria-label="Close try-on" commandfor="{{ dialog_id }}" command="close">
+  <dialog id="{{ dialog_id }}" class="ar-tryon__dialog" aria-label="{{ 'tryon.dialog_label' | t | escape }}">
+    <button class="ar-tryon__close" type="button" aria-label="{{ 'tryon.close' | t | escape }}" commandfor="{{ dialog_id }}" command="close">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="m18 6-12 12M6 6l12 12"></path>
       </svg>
@@ -192,7 +192,7 @@
     <iframe
       class="ar-tryon__frame"
       allow="camera; fullscreen; web-share"
-      src="{{ engine_url }}?shop={{ shop.permanent_domain | url_encode }}&productId={{ product_gid | url_encode }}{% if model_url != blank %}&model={{ model_url | url_encode }}{% endif %}&gscale={{ gscale }}"
+      src="{{ engine_url }}?shop={{ shop.permanent_domain | url_encode }}&productId={{ product_gid | url_encode }}{% if model_url != blank %}&model={{ model_url | url_encode }}{% endif %}&gscale={{ gscale }}&lang={{ request.locale.iso_code | url_encode }}"
       loading="lazy"
     ></iframe>
   </dialog>

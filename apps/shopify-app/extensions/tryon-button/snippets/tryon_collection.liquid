@@ -15,7 +15,7 @@
 <div
   id="ar-tryon-collection"
   data-products-url="{{ app_origin }}/api/tryon-products?shop={{ shop.permanent_domain | url_encode }}"
-  data-engine-url="{{ app_origin }}/tryon/index.html?shop={{ shop.permanent_domain | url_encode }}&gscale={{ gscale }}&productId="
+  data-engine-url="{{ app_origin }}/tryon/index.html?shop={{ shop.permanent_domain | url_encode }}&gscale={{ gscale }}&lang={{ request.locale.iso_code | url_encode }}&productId="
   data-page-url="{{ app_origin }}/try/{{ shop.permanent_domain | remove: '.myshopify.com' }}/"
 >
   <template>
@@ -34,8 +34,8 @@
       </a>
     </div>
   </template>
-  <dialog id="ar-tryon-dialog-collection" class="ar-tryon__dialog" aria-label="Sunglasses virtual try-on">
-    <button class="ar-tryon__close" type="button" aria-label="Close try-on" commandfor="ar-tryon-dialog-collection" command="close">
+  <dialog id="ar-tryon-dialog-collection" class="ar-tryon__dialog" aria-label="{{ 'tryon.dialog_label' | t | escape }}">
+    <button class="ar-tryon__close" type="button" aria-label="{{ 'tryon.close' | t | escape }}" commandfor="ar-tryon-dialog-collection" command="close">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="m18 6-12 12M6 6l12 12"></path>
       </svg>

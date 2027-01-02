@@ -66,6 +66,12 @@ html, body {
   user-select: none;
 }
 
+/* Arabic letters join up; spacing would pull them apart. */
+html:lang(ar) #loading,
+html:lang(ar) .retry-btn {
+  letter-spacing: 0;
+}
+
 #loading::before {
   content: "";
   width: 34px;
