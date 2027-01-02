@@ -171,17 +171,24 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
 
   /**
    * Builds everything the first frame needs, up to having drawn the glasses once.
-   * Stops at the next step once destroyed: a new start uses the same canvas.
+   * The tracker is the biggest download, so the glasses are made ready meanwhile.
+   * Whichever fails first is reported at once.
    */
   async _prepare({ skuKeyReady, modelDownload, glassesReady, trackerReady }) {
+    const [tracker] = await Promise.all([trackerReady, this._prepareGlasses({ skuKeyReady, modelDownload, glassesReady })])
+    if (this._abandoned) throw new Error('Try-on start was abandoned')
+    this.faceTracker = tracker
+  }
+
+  /** Stops at the next step once destroyed: a new start uses the same canvas. */
+  async _prepareGlasses({ skuKeyReady, modelDownload, glassesReady }) {
     const stopIfAbandoned = () => {
       if (this._abandoned) throw new Error('Try-on start was abandoned')
     }
-    // If the glasses cannot be had, say so now rather than after the tracker
-    // download. Glasses still on their way do not hold the tracker up.
-    this.faceTracker = await Promise.race([trackerReady, glassesReady.then(() => trackerReady)])
+    // Setting up the graphics blocks the page, which would hold back the start
+    // of the other downloads. By now they are all under way.
+    await glassesReady
     stopIfAbandoned()
-
     this.landmarkProcessor = new LandmarkProcessor()
 
     // In mock mode the "face" is a static image — lock on after fewer front samples.
@@ -222,7 +229,7 @@ export class MediaPipeThreeProvider extends TryOnEventEmitter {
 
     const faceOccluder = await new FaceOccluder().init(this.renderLoop.scene)
     this.renderLoop.setFaceOccluder(faceOccluder)
-    this.renderLoop.warmUp()
+    await this.renderLoop.warmUp()
   }
 
   async start() {

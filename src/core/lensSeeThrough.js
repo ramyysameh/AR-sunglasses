@@ -143,14 +143,20 @@ export class LensSeeThrough {
     if (this.lenses.length) this.backZ = lensBackZ(root, this.lenses)
   }
 
-  /** Draws the lens mask for this pose. Call before the frame is rendered. */
-  update(renderer, scene, camera) {
-    if (!this.lenses.length || !this.root?.visible) return
+  /** Gives materials that have not got it yet the fade. Changes their program. */
+  patchMaterials() {
+    if (!this.lenses.length) return
     this.root.traverse((o) => {
       if (!o.isMesh || Array.isArray(o.material) || this._done.has(o.material) || isLensMesh(o) || o.userData.isLensFilter) return
       this._done.add(o.material)
       applySeeThrough(o.material, this.uniforms)
     })
+  }
+
+  /** Draws the lens mask for this pose. Call before the frame is rendered. */
+  update(renderer, scene, camera) {
+    if (!this.lenses.length || !this.root?.visible) return
+    this.patchMaterials()
 
     // Metres behind the lenses, along the glasses' own depth axis, as a plane
     // in world space: -(row z of world-to-glasses), offset by the lens back.

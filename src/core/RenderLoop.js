@@ -67,6 +67,10 @@ const SPLAY_SCALE_RESOLVE = 0.01
  * never got splay or curl at all.
  */
 const HEAD_WIDTH_MIN_SAMPLES = 10
+
+// Longest wait for the browser to compile the glasses' programs by itself.
+const COMPILE_WAIT_MS = 8000
+
 export class RenderLoop {
   constructor(options = {}) {
     this.canvas = options.canvas ?? null
@@ -1306,15 +1310,41 @@ export class RenderLoop {
     this.contactShadow.setCasters(this.glassesRoot)
   }
 
+  _ensureLensSeeThrough() {
+    if (this.lensSeeThrough) return
+    this.lensSeeThrough = new LensSeeThrough(resolveSeeThrough(window.location.search))
+    this.lensSeeThrough.setGlassesRoot(this.glassesRoot)
+  }
+
+  /** Not three's compileAsync: it throws from a timer if disposed of meanwhile. */
+  async _compilePrograms() {
+    try {
+      this._ensureContactShadow()
+      this._ensureLensSeeThrough()
+      this.lensSeeThrough.patchMaterials()
+      this.renderer.compile(this.scene, this.camera)
+      const giveUpAt = performance.now() + COMPILE_WAIT_MS
+      while (this.renderer?.info.programs.some((program) => !program.isReady()) && performance.now() < giveUpAt) {
+        await new Promise((resolve) => { setTimeout(resolve, 10) })
+      }
+    } catch (error) {
+      console.warn('Compiling the glasses ahead skipped:', error)
+    }
+  }
+
   /**
-   * Draws the glasses once before there is a face to put them on. The first
-   * draw compiles their materials (1.6 s in Chrome on Windows); done while the
-   * try-on loads, the shopper does not wait for it after opening. The empty
+   * Draws the glasses once before there is a face to put them on, so their
+   * programs are compiled by then. The browser compiles them all at the same
+   * time, without freezing the page, if it is asked before the first draw: one
+   * by one they took 4-5 s in Chrome on Windows, together 1.6 s. What changes a
+   * program (shadow, lens fade) must therefore be in place first. The empty
    * draw that follows is in the same task, so the glasses are never seen.
    */
-  warmUp() {
+  async warmUp() {
     const root = this.glassesRoot
     if (!this.renderer || !root) return
+    await this._compilePrograms()
+    if (!this.renderer) return
     const occluder = this.faceOccluder?.occluderMesh
     const parts = [root, occluder].filter(Boolean).map((o) => ({ o, visible: o.visible }))
     const position = root.position.clone()
@@ -1352,10 +1382,7 @@ export class RenderLoop {
         Boolean(this.faceOccluder?.occluderMesh?.visible),
     )
     // The arms fade out behind a lens instead of showing their rear through it.
-    if (!this.lensSeeThrough) {
-      this.lensSeeThrough = new LensSeeThrough(resolveSeeThrough(window.location.search))
-      this.lensSeeThrough.setGlassesRoot(this.glassesRoot)
-    }
+    this._ensureLensSeeThrough()
     this.lensSeeThrough.update(this.renderer, this.scene, this.camera)
     // Clear tinted lenses multiply the video beneath this canvas (lensFilter.js).
     // A no-op that keeps its canvas hidden unless the model has such a lens.

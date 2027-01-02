@@ -26,27 +26,60 @@ describe('RenderLoop model lifecycle', () => {
     expect(loop.filtersNeedReset).toBe(true)
   })
 
-  it('warms up with the glasses in view, then leaves an empty picture and everything where it was', () => {
+  it('warms up with the glasses in view, then leaves an empty picture and everything where it was', async () => {
     const loop = Object.create(RenderLoop.prototype)
     loop.renderer = {}
+    loop._compilePrograms = async () => {}
     loop.glassesRoot = new THREE.Object3D()
     loop.glassesRoot.position.set(1, 2, 3)
     loop.faceOccluder = { occluderMesh: new THREE.Object3D() }
     const drawn = []
     loop._render = () => drawn.push([loop.glassesRoot.visible, loop.glassesRoot.position.z < 0, loop.faceOccluder.occluderMesh.visible])
-    loop.warmUp()
+    await loop.warmUp()
     expect(drawn).toEqual([[true, true, true], [false, false, false]])
     expect(loop.glassesRoot.position.toArray()).toEqual([1, 2, 3])
     expect(loop.glassesRoot.visible).toBe(true)
   })
 
-  it('is only a head start: a failed warm-up still restores the glasses', () => {
+  it('is only a head start: a failed warm-up still restores the glasses', async () => {
     const loop = Object.create(RenderLoop.prototype)
     loop.renderer = {}
     loop.glassesRoot = new THREE.Object3D()
     loop._render = () => { throw new Error('GPU busy') }
-    expect(() => loop.warmUp()).not.toThrow()
+    await expect(loop.warmUp()).resolves.toBeUndefined()
     expect(loop.glassesRoot.position.toArray()).toEqual([0, 0, 0])
+  })
+
+  describe('compiling ahead of the first draw', () => {
+    const setUp = () => {
+      const loop = Object.create(RenderLoop.prototype)
+      const order = []
+      const program = { ready: false, isReady: () => program.ready }
+      loop.renderer = { compile: () => order.push('compile'), info: { programs: [program] } }
+      loop.glassesRoot = new THREE.Object3D()
+      loop._ensureContactShadow = () => order.push('shadow')
+      loop.lensSeeThrough = { patchMaterials: () => order.push('lens fade') }
+      loop._render = () => order.push('draw')
+      return { loop, order, program }
+    }
+
+    it('has what changes the programs in place first, and draws only when they are ready', async () => {
+      const { loop, order, program } = setUp()
+      const warm = loop.warmUp()
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+      expect(order).toEqual(['shadow', 'lens fade', 'compile'])
+      program.ready = true
+      await warm
+      expect(order.slice(3)).toEqual(['draw', 'draw'])
+    })
+
+    it('stops when the try-on is closed for good meanwhile', async () => {
+      const { loop, order } = setUp()
+      const warm = loop.warmUp()
+      loop.renderer = null
+      await warm
+      expect(order).not.toContain('draw')
+    })
   })
 
   it('redraws the reflections when the browser gives the graphics back, or the glasses stay flat grey', () => {
