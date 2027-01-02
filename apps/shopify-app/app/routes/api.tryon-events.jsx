@@ -2,12 +2,13 @@ import db from '../db.server'
 import { getShopSubscription, hasFreeAccess, isServable } from '../billing.server'
 import { readSettings } from '../analyticsSettings.server'
 import { sendTryonEvent } from '../appEvents.server'
+import { isCrawler } from '../dailyCounts.server'
 import { EVENTS, recordVisit, validPixelKey, visitorId } from '../tryonAnalytics.server'
 
 // Public endpoint: our web pixel (extensions/tryon-pixel) reports here what a
 // visitor did. Counted only for a store that switched analytics on, with that
-// store's key, for products that have try-on. The answer is always an empty
-// 204, so it tells a stranger nothing.
+// store's key, for products that have try-on, and never for a crawler. The
+// answer is always an empty 204, so it tells a stranger nothing.
 
 const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/
 const MAX_BODY = 4000
@@ -28,7 +29,7 @@ async function readReport(request) {
 const done = () => new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*' } })
 
 export const action = async ({ request }) => {
-  const report = await readReport(request).catch(() => null)
+  const report = isCrawler(request) ? null : await readReport(request).catch(() => null)
   if (!report) return done()
   const { shop, event, visitor } = report
   try {

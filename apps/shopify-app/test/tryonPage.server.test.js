@@ -191,6 +191,11 @@ describe('loadTryonPage visit counting', () => {
     expect(recordTryonPageVisit).toHaveBeenCalledWith(deps.db, { shop: 'gripz-co.myshopify.com', source: 'chatgpt', now: NOW })
   })
 
+  it('gives a crawler the page without counting a visit', async () => {
+    expect((await call(makeDeps(), { crawler: true })).kind).toBe('tryon')
+    expect(recordTryonPageVisit).not.toHaveBeenCalled()
+  })
+
   it('falls back to the referer', async () => {
     await call(makeDeps(), { referer: 'https://www.perplexity.ai/x' })
     expect(recordTryonPageVisit.mock.calls[0][1].source).toBe('perplexity')

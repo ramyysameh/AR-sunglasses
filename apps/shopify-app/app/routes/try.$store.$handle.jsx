@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { data as withInit, isRouteErrorResponse, useLoaderData, useRouteError } from 'react-router'
 import db from '../db.server'
+import { isCrawler } from '../dailyCounts.server'
 import { loadTryonPage } from '../tryonPage.server'
 
 // Public shopper page: one link per try-on product that opens the live camera
@@ -19,6 +20,7 @@ export const loader = async ({ request, params }) => {
     handle: params.handle,
     searchParams: url.searchParams,
     referer: request.headers.get('referer'),
+    crawler: isCrawler(request),
     now: new Date(),
   })
   if (data.status === 404) throw new Response('Not found', { status: 404 })

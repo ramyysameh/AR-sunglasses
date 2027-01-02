@@ -87,7 +87,7 @@ async function lookupProduct({ shop, handle, adminFor, now }) {
  *       size: number, pageUrl: string }
  * >}
  */
-export async function loadTryonPage({ db, store, handle, searchParams, referer, now = new Date(), adminFor = defaultAdminFor }) {
+export async function loadTryonPage({ db, store, handle, searchParams, referer, crawler = false, now = new Date(), adminFor = defaultAdminFor }) {
   if (typeof store !== 'string' || !STORE_SUBDOMAIN_RE.test(store) || !isValidHandle(handle)) return { status: 404 }
   const shop = `${store}.myshopify.com`
 
@@ -147,7 +147,7 @@ export async function loadTryonPage({ db, store, handle, searchParams, referer, 
 
   const source = visitSource({ utmSource: searchParams?.get?.('utm_source'), referer })
   try {
-    await recordTryonPageVisit(db, { shop, source, now })
+    if (!crawler) await recordTryonPageVisit(db, { shop, source, now })
   } catch {
     // counting must never break the page
   }

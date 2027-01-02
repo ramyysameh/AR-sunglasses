@@ -13,7 +13,9 @@ const { pixelKey, visitorId } = await import('../app/tryonAnalytics.server.js')
 
 const SHOP = 'stats.myshopify.com'
 const good = () => ({ shop: SHOP, key: pixelKey(SHOP), event: 'opened', clientId: 'client-1', productIds: ['42'] })
-const post = (body) => action({ request: new Request('https://app.test/api/tryon-events', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }) })
+const CRAWLER = 'meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)'
+const INSTAGRAM = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 Instagram 355.0.0.0 (iPhone14,5; iOS 18_1; en_US)'
+const post = (body, headers = {}) => action({ request: new Request('https://app.test/api/tryon-events', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) }) })
 
 beforeEach(() => {
   h.settings = { analyticsSince: new Date(), shopGid: 'gid://shopify/Shop/7' }
@@ -54,6 +56,16 @@ describe('POST /api/tryon-events', () => {
   it('drops ids that are not product numbers', async () => {
     await post({ ...good(), productIds: ['42', '42', "1' OR 1=1", null, 7] })
     expect(h.record.mock.calls[0][1].productIds).toEqual(['gid://shopify/Product/42', 'gid://shopify/Product/7'])
+  })
+
+  it('leaves crawlers out, but counts a shopper inside Instagram', async () => {
+    const res = await post(good(), { 'user-agent': CRAWLER })
+    expect(res.status).toBe(204)
+    expect(res.headers.get('access-control-allow-origin')).toBe('*')
+    expect(h.record).not.toHaveBeenCalled()
+    expect(h.send).not.toHaveBeenCalled()
+    await post(good(), { 'user-agent': INSTAGRAM })
+    expect(h.record).toHaveBeenCalledTimes(1)
   })
 
   it('counts nothing for a store that has analytics off or no plan', async () => {
