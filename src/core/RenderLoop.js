@@ -1675,6 +1675,7 @@ export class RenderLoop {
         skuFitMetadata: this.modelConfig,
         camera: this.camera,
         video: freshVideo,
+        fileWidthMeters: this.glassesRoot?.userData.frontWidthMeters,
       })
 
       if (!fitSolution) {

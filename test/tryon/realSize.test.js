@@ -8,7 +8,7 @@ const PD = 60
 const EYES_Z = -0.5
 
 // A person whose eyes really are 60 mm apart, seen by the camera the solver assumes.
-function solve(model, { trueSize = true, pdMm = PD } = {}) {
+function solve(model, { trueSize = true, pdMm = PD, fileWidthMeters } = {}) {
   const camera = new THREE.PerspectiveCamera(45.24, 720 / 1280, 0.001, 1000)
   camera._videoW = 720
   camera._videoH = 1280
@@ -30,10 +30,11 @@ function solve(model, { trueSize = true, pdMm = PD } = {}) {
     scanProfile: { isReady: true, profile: null },
     skuFitMetadata: { frameWidthMeters: 0.149, scaleLimits: { min: 0.6, max: 1.6 }, ...model },
     camera,
+    fileWidthMeters,
   })
   // How wide the frame is next to the eyes, in the eyes' own plane.
   const eyes = Math.abs(solution.anchorWorldPoints.leftIris.x - solution.anchorWorldPoints.rightIris.x)
-  const fileWidth = model.frameWidthMeters ?? 0.149
+  const fileWidth = fileWidthMeters ?? model.frameWidthMeters ?? 0.149
   return { scale: solution.glassesTransform.scale, widthMm: (fileWidth * solution.glassesTransform.scale * pdMm) / eyes }
 }
 
@@ -45,6 +46,15 @@ describe('real size (?truesize=1)', () => {
   it('does not care what width the file claims', () => {
     expect(solve({ frameWidthMm: 137, frameWidthMeters: 0.149 }).widthMm)
       .toBeCloseTo(solve({ frameWidthMm: 137, frameWidthMeters: 0.108 }).widthMm, 1)
+  })
+
+  // Calibration recorded a 153 mm sports frame as 95 mm.
+  it('goes by the width measured in the file, not the recorded one', () => {
+    expect(solve({ frameWidthMm: 137, frameWidthMeters: 0.095 }, { fileWidthMeters: 0.153 }).widthMm).toBeCloseTo(137, 1)
+  })
+
+  it('does not use the measured width for the normal fit', () => {
+    expect(solve({}, { trueSize: false, fileWidthMeters: 0.2 }).scale).toBe(solve({}, { trueSize: false }).scale)
   })
 
   it('draws the widest frame on the narrowest eyes without being cut short by the limits', () => {

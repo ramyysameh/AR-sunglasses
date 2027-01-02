@@ -374,7 +374,7 @@ export class FaceFitSolver {
   /**
    * @param {{ pose?: any, landmarks?: any, faceMatrix?: any, scanProfile?: any, skuFitMetadata?: any, camera?: any, video?: any }} [input]
    */
-  solve({ pose, landmarks, faceMatrix, scanProfile, skuFitMetadata, camera, video } = {}) {
+  solve({ pose, landmarks, faceMatrix, scanProfile, skuFitMetadata, camera, video, fileWidthMeters } = {}) {
     this.observeFace({ landmarks, faceMatrix, camera, video })
     if (!pose?.anchorPoints || !faceMatrix || !scanProfile?.isReady) {
       return null
@@ -596,10 +596,11 @@ export class FaceFitSolver {
     // TRUE SIZE: the frame at its physical width against the wearer's measured PD
     // (see pupillaryDistance.js), instead of stretched to the face's temple span.
     // The physical width is the one the merchant typed, never the file's: AI-made
-    // files are all built ~145 mm wide, whatever the real frame measures.
+    // files are all built ~145 mm wide, whatever the real frame measures. What the
+    // file's own front measures (frontWidth.js) is what it is scaled from.
     const pd = this._pd ? this._pd.estimate() : null
     const realSize = this.drawsRealSize(skuFitMetadata)
-    const realWidthRatio = realSize ? skuFitMetadata.frameWidthMm / 1000 / naturalFrameWidth : 1
+    const realWidthRatio = realSize ? skuFitMetadata.frameWidthMm / 1000 / (fileWidthMeters || naturalFrameWidth) : 1
     // The eyes as the scene places them: each iris at its own depth, by the same
     // mapping the nose anchor uses, so the frame is sized in the space it is drawn in.
     const irisDepthScale = landmarkDepthToMetres(camera, baseDepth)

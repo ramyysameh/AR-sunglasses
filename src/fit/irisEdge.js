@@ -19,6 +19,8 @@ const MIN_STEP = 12
 const CENTRE_SPAN = 0.2
 const RADIUS_MIN = 0.8
 const RADIUS_MAX = 1.1
+/** A best circle this close to either limit is where the search was cut off, not an edge. */
+const RADIUS_MARGIN = 0.015
 /**
  * Price of the two sides not matching. In a light eye a circle shifted sideways
  * touches the pupil on one side and the real edge on the other, two strong
@@ -97,6 +99,8 @@ export function fitIris(image, guess) {
   }
   search(best, CENTRE_SPAN, 0.2, 0.05)
   search(best, 0.06, 0.06, 0.02)
+  const share = best.r / R
+  if (share < RADIUS_MIN + RADIUS_MARGIN || share > RADIUS_MAX - RADIUS_MARGIN) return null
   return best.weak >= MIN_STEP ? { x: best.x, y: best.y, diameter: best.r * 2 } : null
 }
 

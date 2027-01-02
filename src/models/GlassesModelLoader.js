@@ -9,6 +9,7 @@ import { applyLensReflection } from '../core/lensReflection.js'
 import { applyLensShading, deriveLensOpacity, resolveLensShadingConfig } from '../core/lensShading.js'
 import { createLensFilterMesh, deriveLensFilter, isLensFilterEnabled } from '../core/lensFilter.js'
 import { applyFrameReflection } from '../core/frameReflection.js'
+import { frontWidth } from './frontWidth.js'
 import { markLensParts } from './lensParts.js'
 import { fetchModelBytes } from './modelDownload.js'
 
@@ -336,6 +337,8 @@ export class GlassesModelLoader {
     model.userData.naturalHeight = finalSize.y
     model.userData.naturalDepth = finalSize.z
     model.userData.frameWidthMeters = frameWidthMeters
+    // Read only for real size, which needs the typed width of the real frame.
+    model.userData.frontWidthMeters = modelConfig.frameWidthMm > 0 ? frontWidth(model) : null
     model.userData.frontFrameBounds = {
       width: frameWidthMeters,
       height: finalSize.y,
