@@ -15,8 +15,10 @@ const { recordTryonFailure, tryonFailures } = await import('../app/tryonFailures
 const { action } = await import('../app/routes/api.tryon-failure.jsx')
 
 const NOW = new Date('2026-12-24T15:42:10.000Z')
-const post = (body) => action({
-  request: new Request('https://app.test/api/tryon-failure', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }),
+const CRAWLER = 'meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)'
+const INSTAGRAM = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 Instagram 355.0.0.0 (iPhone14,5; iOS 18_1; en_US)'
+const post = (body, headers = {}) => action({
+  request: new Request('https://app.test/api/tryon-failure', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) }),
 })
 const good = { shop: 'paid.myshopify.com', reason: 'camera-lost' }
 
@@ -71,6 +73,13 @@ describe('POST /api/tryon-failure', () => {
     const bad = [good, { ...good, reason: 'made-up' }, { ...good, shop: 'evil.example' }, 'not json', 'null', 'x'.repeat(5000)]
     for (const body of bad) expect((await post(body)).status).toBe(204)
     expect(db.tryonFailure.upsert).not.toHaveBeenCalled()
+  })
+
+  it('leaves crawlers out, but counts a shopper inside Instagram', async () => {
+    expect((await post(good, { 'user-agent': CRAWLER })).status).toBe(204)
+    expect(db.tryonFailure.upsert).not.toHaveBeenCalled()
+    await post(good, { 'user-agent': INSTAGRAM })
+    expect(db.tryonFailure.upsert).toHaveBeenCalledTimes(1)
   })
 
   it('answers 204 even when the database is down', async () => {

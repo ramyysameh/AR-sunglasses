@@ -59,6 +59,13 @@ describe('loader', () => {
     expect(arg.searchParams.get('size')).toBe('1.6')
     expect(arg.referer).toBe('https://claude.ai/')
     expect(arg.now).toBeInstanceOf(Date)
+    expect(arg.crawler).toBe(false)
+  })
+
+  it('says when the visitor is a crawler', async () => {
+    loadTryonPage.mockResolvedValue(TRYON)
+    await run(undefined, { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' })
+    expect(loadTryonPage.mock.calls[0][0].crawler).toBe(true)
   })
 
   it.each([TRYON, UNAVAILABLE])('sets Cache-Control private, no-store (%#)', async (data) => {

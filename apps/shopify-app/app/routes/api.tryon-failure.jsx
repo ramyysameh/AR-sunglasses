@@ -1,5 +1,6 @@
 import db from '../db.server'
 import { getShopSubscription, hasFreeAccess, isServable } from '../billing.server'
+import { isCrawler } from '../dailyCounts.server'
 import { recordTryonFailure, TRYON_FAILURE_REASONS } from '../tryonFailures.server'
 
 // Public endpoint: the try-on page reports here when it could not start, or
@@ -7,7 +8,8 @@ import { recordTryonFailure, TRYON_FAILURE_REASONS } from '../tryonFailures.serv
 //
 // Unauthenticated like the other storefront routes, and it returns nothing.
 // Only stores that may show try-on are counted, and only known reasons, so a
-// stranger can raise a number but cannot fill the table.
+// stranger can raise a number but cannot fill the table. Crawlers are left out:
+// most have no 3D graphics and would bury the real failures.
 
 const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/
 const MAX_BODY = 500
@@ -20,7 +22,7 @@ async function readReport(request) {
 }
 
 export const action = async ({ request }) => {
-  const report = await readReport(request).catch(() => null)
+  const report = isCrawler(request) ? null : await readReport(request).catch(() => null)
   if (report) {
     const { shop, reason } = report
     try {
