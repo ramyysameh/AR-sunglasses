@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { EVENT_NAMES, reportFor } from '../extensions/tryon-pixel/src/reports.js'
 import { eventHandle } from '../app/appEvents.server.js'
+import { tryonCore } from './helpers/tryonCore.js'
 
 const settings = { shop: 's.myshopify.com', key: 'k' }
 const base = { clientId: 'c1' }
@@ -36,7 +37,7 @@ describe('the web pixel', () => {
 })
 
 describe('names that must agree across files', () => {
-  const button = file('extensions/tryon-button/snippets/tryon_core.liquid')
+  const button = tryonCore
   const app = file('shopify.app.toml')
   it('pixel, storefront script and app origin', () => {
     expect(EVENT_NAMES).toEqual(expect.arrayContaining(['ar_tryon:shown', 'ar_tryon:opened']))

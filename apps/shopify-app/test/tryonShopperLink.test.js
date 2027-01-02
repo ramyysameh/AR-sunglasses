@@ -1,15 +1,12 @@
-import { readFileSync } from 'node:fs'
 import { describe, it, expect, vi } from 'vitest'
+import { tryonCore } from './helpers/tryonCore.js'
 
 // The live Try-on control is a real link to the public shopper try-on page
 // (<app>/try/<store>/<handle>), so shopping agents and open-in-new-tab reach a
 // working page. A plain click must still open the dialog on the product page,
 // exactly as the button did. And the app embed adds JSON-LD that points agents
 // at the same page. All of it ships in the storefront snippet, read as text.
-const liquid = readFileSync(
-  new URL('../extensions/tryon-button/snippets/tryon_core.liquid', import.meta.url),
-  'utf8',
-)
+const liquid = tryonCore
 const scriptBody = liquid.slice(liquid.indexOf('<script>') + '<script>'.length, liquid.indexOf('</script>'))
 const styles = liquid.slice(liquid.indexOf('<style>'), liquid.indexOf('</style>'))
 

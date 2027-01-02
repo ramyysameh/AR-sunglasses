@@ -1,0 +1,100 @@
+{% comment %}
+  Try-on buttons on a collection page's product cards (app embed setting "Show a
+  small button on product cards"). Liquid cannot tell which products the theme
+  shows here (page size, filters and "load more" are the theme's own), so
+  assets/tryon-collection.js asks the app which products have try-on and adds a
+  copy of the button below to the matching cards. All cards share one dialog.
+
+    settings   the embed's block.settings
+{% endcomment %}
+{% assign app_origin = 'https://ar-sunglasses-tryon.vercel.app' %}
+{% assign gscale = settings.gscale | default: 1 %}
+{% assign corner = settings.collection_corner | default: 'top_right' %}
+{% assign text_weight = 650 %}
+{% if settings.bold_text == false %}{% assign text_weight = 400 %}{% endif %}
+<div
+  id="ar-tryon-collection"
+  data-products-url="{{ app_origin }}/api/tryon-products?shop={{ shop.permanent_domain | url_encode }}"
+  data-engine-url="{{ app_origin }}/tryon/index.html?shop={{ shop.permanent_domain | url_encode }}&gscale={{ gscale }}&productId="
+  data-page-url="{{ app_origin }}/try/{{ shop.permanent_domain | remove: '.myshopify.com' }}/"
+>
+  <template>
+    <div
+      class="ar-tryon ar-tryon--card ar-tryon--{{ corner }}{% if settings.button_style == 'outline' %} ar-tryon--outline{% endif %}{% if settings.uppercase == true %} ar-tryon--upper{% endif %}"
+      style="--ar-tryon-color: {{ settings.button_color | default: '#171717' }}; --ar-tryon-label: {{ settings.text_color | default: '#ffffff' }}; --ar-tryon-weight: {{ text_weight }}; --ar-tryon-radius: {{ settings.corner_radius | default: 6 }}px;"
+    >
+      <a class="ar-tryon__open" rel="nofollow" aria-haspopup="dialog" data-ar-tryon-dialog="ar-tryon-dialog-collection">
+        {% unless settings.show_icon == false %}
+        <svg class="ar-tryon__open-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14.5 4 16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l1.5-3h5Z"></path>
+          <circle cx="12" cy="13" r="3"></circle>
+        </svg>
+        {% endunless %}
+        <span>{{ settings.button_label | default: 'Try on' | escape }}</span>
+      </a>
+    </div>
+  </template>
+  <dialog id="ar-tryon-dialog-collection" class="ar-tryon__dialog" aria-label="Sunglasses virtual try-on">
+    <button class="ar-tryon__close" type="button" aria-label="Close try-on" commandfor="ar-tryon-dialog-collection" command="close">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m18 6-12 12M6 6l12 12"></path>
+      </svg>
+    </button>
+    <iframe class="ar-tryon__frame" allow="camera; fullscreen; web-share" loading="lazy"></iframe>
+  </dialog>
+</div>
+{% render 'tryon_shared' %}
+<style>
+  /* Covers the card's picture (placed by the script) and lets every click
+     through except on the button itself. */
+  .ar-tryon.ar-tryon--card {
+    position: absolute;
+    box-sizing: border-box;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    margin: 0;
+    padding: 8px;
+    pointer-events: none;
+  }
+  .ar-tryon--card.ar-tryon--top_left,
+  .ar-tryon--card.ar-tryon--bottom_left {
+    justify-content: flex-start;
+  }
+  .ar-tryon--card.ar-tryon--bottom_left,
+  .ar-tryon--card.ar-tryon--bottom_right {
+    align-items: flex-end;
+  }
+  .ar-tryon--card .ar-tryon__open {
+    width: auto;
+    max-width: 100%;
+    min-height: 34px;
+    padding: 0.3rem 0.7rem;
+    gap: 0.4rem;
+    font-size: 13px;
+    pointer-events: auto;
+  }
+  .ar-tryon--card .ar-tryon__open-icon {
+    width: 16px;
+    height: 16px;
+    flex-basis: 16px;
+  }
+  /* Small pictures: words only, so the glasses stay visible. */
+  .ar-tryon--card.ar-tryon--small {
+    padding: 5px;
+  }
+  .ar-tryon--card.ar-tryon--small .ar-tryon__open {
+    min-height: 26px;
+    padding: 0.1rem 0.5rem;
+    font-size: 11px;
+  }
+  .ar-tryon--card.ar-tryon--small .ar-tryon__open-icon {
+    display: none;
+  }
+  /* An outlined button needs its own background on top of a picture. */
+  .ar-tryon--card.ar-tryon--outline .ar-tryon__open,
+  .ar-tryon--card.ar-tryon--outline .ar-tryon__open:hover {
+    background: #ffffff;
+  }
+</style>
+<script src="{{ 'tryon-collection.js' | asset_url }}" defer></script>
