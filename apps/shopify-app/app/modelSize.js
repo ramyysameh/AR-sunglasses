@@ -38,3 +38,42 @@ export function sizeToSubmit(raw, saved) {
 export function formatModelSize(value) {
   return `${Number(Number(value).toFixed(2))}×`
 }
+
+// The real frame's width, typed by the merchant. The automatic fit stretches
+// every frame to the shopper's face, so a narrow and a wide frame look the same;
+// a typed width sizes it against a typical frame instead. 145 mm is the width
+// calibration already assumes for an adult frame (CANONICAL_FRONT_WIDTH_M).
+// shortcut: compares frames, it does not measure the shopper, so this is not
+// real size; upgrade once the eye-distance measurement (?truesize=1) is right.
+export const FRAME_WIDTH_MIN = 100
+export const FRAME_WIDTH_MAX = 180
+export const TYPICAL_FRAME_WIDTH = 145
+
+/**
+ * A submitted width in whole mm, null when the box was emptied, or undefined
+ * when it is not a width a frame can have (a lens size, centimetres, inches).
+ * @param {unknown} raw
+ * @returns {number | null | undefined}
+ */
+export function parseFrameWidth(raw) {
+  if (raw === null || raw === undefined || String(raw).trim() === '') return null
+  const value = Number(raw)
+  return value >= FRAME_WIDTH_MIN && value <= FRAME_WIDTH_MAX ? Math.round(value) : undefined
+}
+
+/**
+ * The size the try-on window multiplies the automatic fit by: the slider times
+ * the typed width against a typical frame.
+ * @param {{ sizeMultiplier?: number, frameWidthMm?: number | null }} asset
+ */
+export function servedModelSize({ sizeMultiplier, frameWidthMm }) {
+  return frameWidthMm ? sizeMultiplier * (frameWidthMm / TYPICAL_FRAME_WIDTH) : sizeMultiplier
+}
+
+/** What a saved width does, in the merchant's words. */
+export function describeFrameWidth(frameWidthMm) {
+  if (!frameWidthMm) return 'Optional. Measure straight across the front, edge to edge.'
+  const percent = Math.round((frameWidthMm / TYPICAL_FRAME_WIDTH - 1) * 100)
+  if (percent === 0) return `Shown at the automatic fit, like a typical ${TYPICAL_FRAME_WIDTH} mm frame.`
+  return `Shown ${Math.abs(percent)}% ${percent < 0 ? 'smaller' : 'bigger'} than a typical ${TYPICAL_FRAME_WIDTH} mm frame.`
+}

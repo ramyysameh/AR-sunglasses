@@ -26,7 +26,16 @@ import ModelFitReview from '../components/ModelFitReview'
 import { useMarkFitReviewed } from '../components/useMarkFitReviewed'
 import TopLevelAdminAction from '../components/TopLevelAdminAction'
 import ModelSizeSlider from '../components/ModelSizeSlider'
-import { formatModelSize, MODEL_SIZE_MAX, MODEL_SIZE_MIN, parseModelSize } from '../modelSize'
+import FrameWidthField from '../components/FrameWidthField'
+import {
+  FRAME_WIDTH_MAX,
+  FRAME_WIDTH_MIN,
+  formatModelSize,
+  MODEL_SIZE_MAX,
+  MODEL_SIZE_MIN,
+  parseFrameWidth,
+  parseModelSize,
+} from '../modelSize'
 import {
   attachDropRejectedListener,
   createUploadCancellationCoordinator,
@@ -118,6 +127,22 @@ export const action = async ({ request }) => {
     })
     if (count === 0) return { error: 'That model no longer exists.' }
     return { sizeSaved: true, sizeMultiplier }
+  }
+
+  if (intent === 'set-frame-width') {
+    const id = form.get('modelAssetId')?.toString()
+    if (!id) return { error: 'Missing model.' }
+    const frameWidthMm = parseFrameWidth(form.get('frameWidthMm'))
+    if (frameWidthMm === undefined) {
+      return { error: `Enter the width of the whole frame, between ${FRAME_WIDTH_MIN} and ${FRAME_WIDTH_MAX} mm, not the lens size.` }
+    }
+    // Scoped to the shop, like rename.
+    const { count } = await prisma.modelAsset.updateMany({
+      where: { id, shop: session.shop },
+      data: { frameWidthMm },
+    })
+    if (count === 0) return { error: 'That model no longer exists.' }
+    return { frameWidthSaved: true, frameWidthMm }
   }
 
   if (intent === 'mark-fit-reviewed') {
@@ -505,6 +530,11 @@ export default function Models() {
                     ) : (
                       <s-text color="subdued">Not used by any products</s-text>
                     )}
+                    <FrameWidthField
+                      modelAssetId={asset.id}
+                      modelName={displayName}
+                      saved={asset.frameWidthMm ?? null}
+                    />
                     <ModelSizeSlider
                       modelAssetId={asset.id}
                       modelName={displayName}

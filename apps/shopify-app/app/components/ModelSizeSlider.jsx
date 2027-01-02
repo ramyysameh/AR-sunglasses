@@ -95,7 +95,7 @@ export default function ModelSizeSlider({ modelAssetId, modelName, saved = MODEL
       {fetcher.data?.error ? (
         <s-text tone="critical">{fetcher.data.error}</s-text>
       ) : (
-        <s-text color="subdued">1× is the automatic fit. Applies on top of Glasses size in your theme.</s-text>
+        <s-text color="subdued">1× changes nothing. Applies on top of the frame width and of Glasses size in your theme.</s-text>
       )}
     </s-stack>
   )

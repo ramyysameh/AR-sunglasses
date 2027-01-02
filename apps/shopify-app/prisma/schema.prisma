@@ -61,6 +61,9 @@ model ModelAsset {
   // on its Models card (app/modelSize.js). Multiplies the theme block's Glasses
   // size; 1 leaves the automatic fit as it is.
   sizeMultiplier Float    @default(1)
+  // The real frame's width in mm, typed by the merchant on the same card. Null =
+  // not given, which keeps the automatic fit.
+  frameWidthMm Int?
   createdAt   DateTime @default(now())
   mappings    ProductMapping[]
 
